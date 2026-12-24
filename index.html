@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FoamCAD — 3D Foamboard Aircraft CAD &amp; Pattern Maker</title>
+  <title>FoamCAD — 3D Foamboard Aircraft CAD &amp; 1:1 Pattern Maker</title>
   <link rel="stylesheet" href="styles.css" />
   <script type="importmap">
     {
@@ -20,9 +20,14 @@
     <!-- Top Toolbar -->
     <header id="topbar">
       <div class="brand">
-        <span class="brand-icon">⬡</span>
+        <span class="brand-icon">✈</span>
         <span class="brand-name">FoamCAD</span>
-        <span class="brand-tag">Foamboard Aircraft CAD</span>
+        <span class="brand-tag">3D + 1:1 Pattern Maker</span>
+      </div>
+
+      <div class="tool-group" id="view-switch">
+        <button class="tool-btn active" id="btn-view-3d" title="3D Modeling Viewport">3D Model</button>
+        <button class="tool-btn" id="btn-view-2d" title="2D Foamboard Pattern Sheet &amp; 1:1 Printing">2D Pattern</button>
       </div>
 
       <div class="tool-group file-menu-wrap" id="file-controls">
@@ -36,6 +41,9 @@
           <div class="dropdown-sep"></div>
           <button class="dropdown-item" id="btn-file-export-stl" title="Export 3D Model (.stl binary)">⬇ Export STL (.stl)</button>
           <button class="dropdown-item" id="btn-file-import-stl" title="Import 3D Model (.stl binary or ASCII)">⬆ Import STL (.stl)</button>
+          <div class="dropdown-sep"></div>
+          <button class="dropdown-item" id="btn-file-manage-stamps" title="View, rename, or delete saved custom Stamps">★ Manage Stamps…</button>
+          <button class="dropdown-item" id="btn-file-manage-airfoils" title="View, edit, or delete saved custom Airfoils">✈ Manage Airfoils…</button>
         </div>
         <input type="file" id="file-open-input" accept=".smod,.json" style="display:none" />
         <input type="file" id="file-import-obj-input" accept=".obj" style="display:none" />
@@ -48,7 +56,8 @@
         <button class="tool-btn" data-mode="edge" title="Edge / Line Mode (3) — Alt+Click for Edge Loop">Edge</button>
         <button class="tool-btn" id="btn-select-loop" title="Select full edge loop from selected edge (Alt+Click edge)">⟳ Loop</button>
         <button class="tool-btn" id="btn-fill-face" title="Create face from 3+ selected edges — triangulates n-gons automatically (F)">◪ Fill</button>
-        <button class="tool-btn" data-mode="vertex" title="Vertex Mode (4)">Vertex</button>
+        <button class="tool-btn" data-mode="vertex" title="Vertex Mode (4) — Shift+Click objects &amp; verts to Align">Vertex</button>
+        <button class="tool-btn" id="btn-align-verts" title="Align vertices — moves other selected objects to the last-selected (green) vertex, or merges vertices within a single object">⌖ Align</button>
         <button class="tool-btn" data-mode="knife" title="Knife Tool — Click edges/faces to split them (K)">✂ Knife</button>
         <button class="tool-btn" data-mode="line" title="Line Tool — Draw closed shape (L)">╱ Draw</button>
         <button class="tool-btn" data-mode="paint" title="Paint Tool — Draw directly on the 3D model surface (P)">🖌 Paint</button>
@@ -63,6 +72,7 @@
         <input type="number" id="grid-step" value="10" min="1" max="100" step="1" title="Grid step (mm)" />
         <label class="chk" title="Snap to Face"><input type="checkbox" id="snap-face" checked /> Face</label>
         <label class="chk" title="Snap to Vertex / Intersection"><input type="checkbox" id="snap-vert" checked /> Intersect</label>
+        <label class="chk" title="Snap to Edge Midpoint"><input type="checkbox" id="snap-mid" checked /> Midpoint</label>
       </div>
 
       <div class="sep"></div>
@@ -75,6 +85,7 @@
         <button class="tool-btn" data-cam="right" title="Side / Right View (XY)">Side</button>
         <button class="tool-btn accent" id="btn-perp-face" title="Align camera perpendicular to selected face (N)">⊥ Face</button>
         <button class="tool-btn" id="btn-solid-view" title="Toggle Solid Display Mode — clean shaded solid with main feature edges only (V)">◩ Solid</button>
+        <button class="tool-btn" id="btn-xray-view" title="Toggle X-Ray Mode — see and select faces inside other objects (X)">◫ X-Ray</button>
       </div>
 
       <div class="sep"></div>
@@ -83,7 +94,7 @@
         <button class="tool-btn" id="btn-undo" title="Undo (Ctrl+Z)">↶</button>
         <button class="tool-btn" id="btn-redo" title="Redo (Ctrl+Y)">↷</button>
         <button class="tool-btn" id="btn-theme-toggle" title="Toggle Light / Dark Theme">☀ Light</button>
-        <a class="tool-btn" id="btn-docs-link" href="https://github.com/flyersean/FoamCAD" target="_blank" rel="noopener noreferrer" title="Open FoamCAD on GitHub">📖 Docs</a>
+        <a class="tool-btn" id="btn-docs-link" href="https://github.com/flyersean/LOpo/blob/main/docs/USER_GUIDE.md" target="_blank" rel="noopener noreferrer" title="Open LOpo User Guide on GitHub">📖 Docs</a>
       </div>
     </header>
 
@@ -104,10 +115,23 @@
           </div>
         </section>
 
+        <section class="panel-sec" id="sec-foam-aircraft">
+          <h3>FoamCAD Aircraft</h3>
+          <div class="btn-grid">
+            <button class="prim-btn accent" id="btn-open-wing-builder" title="Parametric Wing Builder with Airfoil Catalog, Auto-Ribs &amp; CG/MAC Calculator">📐 Wing Builder</button>
+            <button class="prim-btn" id="btn-add-trainer" title="Add High-Wing Foamboard Trainer (Fuselage + Wing + H-Stab + Ribs)">✈ Trainer</button>
+            <button class="prim-btn" id="btn-add-fwing" title="Add KFm-2 Flying Wing + Center Pod">△ Flying Wing</button>
+            <button class="prim-btn" id="btn-add-warbird-fuse" title="Add Lofted Octagonal Warbird Fuselage">⬡ Warbird Fuse</button>
+          </div>
+        </section>
+
         <section class="panel-sec flex-grow">
           <div class="sec-head">
             <h3>Groups / Parts</h3>
-            <button class="mini-btn" id="btn-new-group" title="Combine selected or add empty">+ Combine</button>
+            <div class="sec-head-btns">
+              <button class="mini-btn" id="btn-new-group" title="Combine selected parts (or all visible parts if fewer than 2 selected)">+ Combine</button>
+              <button class="mini-btn" id="btn-split-group" title="Split selected faces, edges, or vertices into a new group">✂ Split</button>
+            </div>
           </div>
           <div id="group-list"></div>
           <div class="btn-row">
@@ -139,6 +163,29 @@
             <button class="mini-btn ok" id="btn-apply-mirror" disabled title="Copy edited half and weld into one object">Apply</button>
             <button class="mini-btn danger" id="btn-cancel-mirror" disabled title="Cancel mirror and restore pre-mirror mesh">Cancel</button>
           </div>
+        </section>
+
+        <section class="panel-sec" id="sec-rib-location">
+          <div class="sec-head">
+            <h3>Rib Location</h3>
+            <span class="op-pill" id="rib-loc-status"></span>
+          </div>
+          <div class="btn-row" style="margin-bottom:6px;">
+            <button class="mini-btn accent" id="btn-gen-3d-ribs" title="Generate single-face 3D rib objects from the active Wing">Generate 3D Ribs</button>
+          </div>
+          <div id="rib-loc-controls" style="display:none;">
+            <div class="sl-row">
+              <label>Span %</label>
+              <input type="range" id="rib-loc-slider" min="0" max="100" step="0.5" value="50" />
+              <input type="number" id="rib-loc-num" min="0" max="100" step="0.5" value="50" />
+            </div>
+            <div class="row-inline" style="margin-top:6px;">
+              <label class="chk" style="font-size:12px;">
+                <input type="checkbox" id="rib-loc-mirror" checked /> Mirror Opposite Rib
+              </label>
+            </div>
+          </div>
+          <div id="rib-loc-hint" style="font-size:11px; color:#94a3b8;">Select a Wing to generate 3D ribs, or select a 3D Rib to slide it along the span.</div>
         </section>
 
         <section class="panel-sec" id="sec-ref-images">
@@ -197,6 +244,45 @@
         <div id="hud-bottom">
           <span id="snap-indicator">Snap: Grid 10mm</span>
           <span id="sel-indicator">Selection: None</span>
+        </div>
+
+        <!-- 2D Foamboard Pattern Sheet Overlay -->
+        <div id="pattern-view" style="display:none;">
+          <div id="pattern-toolbar">
+            <div class="pt-group">
+              <label>Sheet
+                <select id="pt-sheet-size">
+                  <option value="508x762" selected>20"×30" DTFB (508×762mm)</option>
+                  <option value="762x508">30"×20" DTFB (762×508mm)</option>
+                  <option value="594x841">A1 (594×841mm)</option>
+                  <option value="600x900">Depron (600×900mm)</option>
+                </select>
+              </label>
+              <label title="Foamboard thickness (mm)">Foam <input type="number" id="pt-foam-thick" value="5" min="1" max="20" step="0.5" style="width:48px;" />mm</label>
+              <label title="Max dihedral angle to keep folded instead of cut">Crease <input type="number" id="pt-crease-deg" value="135" min="15" max="180" step="5" style="width:48px;" />°</label>
+            </div>
+            <div class="pt-group">
+              <button class="mini-btn accent" id="btn-pt-unwrap-all" title="Unwrap all visible parts + generated wing ribs">Unwrap All</button>
+              <button class="mini-btn" id="btn-pt-unwrap-active" title="Unwrap only the active part">Active Only</button>
+              <button class="mini-btn" id="btn-pt-rot" title="Rotate selected island 15°">↻ 15°</button>
+              <button class="mini-btn" id="btn-pt-flip" title="Flip selected island">⇄ Flip</button>
+              <button class="mini-btn" id="btn-pt-fit" title="Fit sheets to view">Fit</button>
+              <label class="chk"><input type="checkbox" id="pt-labels" checked /> Labels</label>
+              <label class="chk"><input type="checkbox" id="pt-datums" /> Datums</label>
+            </div>
+            <div class="pt-group">
+              <button class="mini-btn ok" id="btn-pt-svg" title="Export 1:1 mm SVG">SVG</button>
+              <button class="mini-btn ok" id="btn-pt-dxf" title="Export 1:1 mm DXF (CUT + SCORE layers)">DXF</button>
+              <button class="mini-btn accent" id="btn-pt-print-letter" title="1:1 Tiled Print (US Letter, zero blank pages)">🖨 Letter</button>
+              <button class="mini-btn accent" id="btn-pt-print-a4" title="1:1 Tiled Print (A4, zero blank pages)">🖨 A4</button>
+            </div>
+          </div>
+          <div id="pattern-canvas-wrap">
+            <canvas id="pattern-canvas"></canvas>
+          </div>
+          <div id="pattern-statusbar">
+            <span id="pattern-stats">Click "Unwrap All" to lay out foamboard sheets. Drag islands to arrange; scroll to zoom.</span>
+          </div>
         </div>
       </main>
 
@@ -466,6 +552,126 @@
           </div>
         </section>
       </aside>
+    </div>
+  </div>
+
+  <!-- In-app Prompt Modal (works inside sandboxed iframes where window.prompt is blocked) -->
+  <div id="prompt-modal" class="modal-backdrop" style="display:none;">
+    <div class="modal-box">
+      <h4 id="prompt-title">Enter name</h4>
+      <input type="text" id="prompt-input" autocomplete="off" />
+      <div class="modal-actions">
+        <button class="mini-btn" id="prompt-cancel">Cancel</button>
+        <button class="mini-btn ok" id="prompt-ok">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Stamp Management Modal -->
+  <div id="stamps-modal" class="modal-backdrop" style="display:none;">
+    <div class="modal-box stamps-modal-box">
+      <h4>Saved Custom Stamps</h4>
+      <div id="stamps-list" class="stamps-list"></div>
+      <div class="modal-actions">
+        <button class="mini-btn" id="stamps-close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Parametric Wing Builder Modal -->
+  <div id="wing-modal" class="modal-backdrop" style="display:none;">
+    <div class="modal-box wing-modal-box">
+      <div class="sec-head" style="margin-bottom:8px;">
+        <h4 style="margin:0;">Parametric Wing Builder</h4>
+        <button class="mini-btn accent" id="btn-open-airfoil-editor" title="Design a custom airfoil with draggable control points">✎ Custom Airfoil…</button>
+      </div>
+      <div class="wing-form">
+        <div class="wing-grid">
+          <label>Root Airfoil
+            <select id="wb-root-airfoil">
+              <option value="clarky" selected>Clark-Y (Trainer)</option>
+              <option value="naca0012">NACA 00xx (Symmetric)</option>
+              <option value="naca2412">NACA 2412 (Sport)</option>
+              <option value="naca4412">NACA 4412 (High-Lift)</option>
+              <option value="kfm2">KFm-2 (1-Step Foam)</option>
+              <option value="kfm3">KFm-3 (2-Step Foam)</option>
+              <option value="kfm4">KFm-4 (Sym Step Foam)</option>
+              <option value="flat">Flat Plate (Parkjet)</option>
+            </select>
+          </label>
+          <label>Tip Airfoil
+            <select id="wb-tip-airfoil">
+              <option value="same" selected>Same as Root</option>
+              <option value="clarky">Clark-Y (Trainer)</option>
+              <option value="naca0012">NACA 00xx (Symmetric)</option>
+              <option value="naca2412">NACA 2412 (Sport)</option>
+              <option value="naca4412">NACA 4412 (High-Lift)</option>
+              <option value="flat">Flat Plate (Parkjet)</option>
+            </select>
+          </label>
+        </div>
+        <div class="wing-grid">
+          <label>Span (mm) <input type="number" id="wb-span" value="900" min="100" max="3000" step="10" /></label>
+          <label>Root Chord (mm) <input type="number" id="wb-root" value="180" min="30" max="800" step="5" /></label>
+          <label>Tip Chord (mm) <input type="number" id="wb-tip" value="130" min="20" max="800" step="5" /></label>
+          <label>Sweep (mm) <input type="number" id="wb-sweep" value="30" min="-200" max="500" step="5" /></label>
+          <label>Dihedral (°) <input type="number" id="wb-dihedral" value="4" min="-15" max="25" step="0.5" /></label>
+          <label>Washout (°) <input type="number" id="wb-washout" value="0" min="-5" max="8" step="0.5" /></label>
+          <label>Root Thick (%) <input type="number" id="wb-root-thick" value="12" min="3" max="25" step="1" /></label>
+          <label>Tip Thick (%) <input type="number" id="wb-tip-thick" value="12" min="3" max="25" step="1" /></label>
+          <label id="wb-kfm-wing-wrap" style="display:none;">Wing Layers <input type="number" id="wb-kfm-wing-layers" value="1" min="1" max="6" step="1" /></label>
+          <label id="wb-kfm-step-wrap" style="display:none;">Step Layers <input type="number" id="wb-kfm-step-layers" value="1" min="1" max="6" step="1" /></label>
+          <label>Facets/Side <input type="number" id="wb-facets" value="6" min="2" max="14" step="1" /></label>
+          <label>Ribs / Side <input type="number" id="wb-ribs" value="3" min="0" max="8" step="1" /></label>
+          <label class="chk" style="align-self:end;"><input type="checkbox" id="wb-mirror" checked /> Mirror L/R</label>
+        </div>
+        <div id="wb-metrics" class="wb-metrics"></div>
+      </div>
+      <div class="modal-actions">
+        <button class="mini-btn" id="wb-cancel">Cancel</button>
+        <button class="mini-btn ok" id="wb-create">Add Wing + Ribs</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Custom Airfoil Editor Modal -->
+  <div id="airfoil-modal" class="modal-backdrop" style="display:none;">
+    <div class="modal-box airfoil-modal-box">
+      <div class="sec-head" style="margin-bottom:6px;">
+        <h4 style="margin:0;">Custom Airfoil Designer</h4>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <label class="chk" title="Mirror upper surface to lower surface"><input type="checkbox" id="af-symmetric" /> Symmetric</label>
+          <select id="af-base-select" title="Choose an airfoil to load as a starting template" style="max-width:165px;"></select>
+          <button class="mini-btn" id="af-load-base" title="Load selected airfoil into editor">Load</button>
+        </div>
+      </div>
+      <p class="hint" style="margin:0 0 6px;">Drag the blue (upper) and amber (lower) control points to shape the airfoil. LE is left (0%), TE is right (100%).</p>
+      <canvas id="af-canvas" width="520" height="240"></canvas>
+      <div class="row-inline" style="margin-top:8px; gap:8px;">
+        <label for="af-thickness" style="white-space:nowrap; font-size:11px; color:var(--muted);">Thickness</label>
+        <input type="range" id="af-thickness" min="2" max="50" step="0.5" value="12" style="flex:1;" />
+        <span id="af-thickness-val" style="min-width:40px; text-align:right; font-size:11px; font-family:ui-monospace,monospace;">12.0%</span>
+      </div>
+      <div class="row-inline" style="margin-top:8px; gap:8px;">
+        <label style="white-space:nowrap; font-size:11px; color:var(--muted);">Airfoil Name</label>
+        <input type="text" id="af-name" placeholder="My Custom Foil" style="flex:1;" />
+      </div>
+      <div class="modal-actions" style="margin-top:10px;">
+        <button class="mini-btn" id="af-cancel">Cancel</button>
+        <button class="mini-btn ok" id="af-save">Save &amp; Use Airfoil</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Manage Custom Airfoils Modal -->
+  <div id="airfoils-modal" class="modal-backdrop" style="display:none;">
+    <div class="modal-box stamps-modal-box">
+      <h4>Saved Custom Airfoils</h4>
+      <div id="airfoils-list" class="stamps-list"></div>
+      <div class="modal-actions">
+        <button class="mini-btn accent" id="airfoils-new">+ New Airfoil</button>
+        <button class="mini-btn" id="airfoils-close">Close</button>
+      </div>
     </div>
   </div>
 

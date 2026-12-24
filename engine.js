@@ -71,7 +71,7 @@ export function weldVertices(verts, faces, eps = 1e-3) {
     if (nf.length > 1 && nf[0] === nf[nf.length - 1]) nf.pop();
     if (nf.length >= 3) newFaces.push(nf);
   }
-  return { verts: newVerts, faces: newFaces };
+  return { verts: newVerts, faces: newFaces, idxMap };
 }
 
 export function computeFaceNormal(part, fi) {
@@ -305,13 +305,13 @@ export function createWing(colorIdx = 5) {
 
 export function createFaceFromPoints(points, name = 'Custom Shape', colorIdx = 6) {
   const verts = points.map(p => [p[0], p[1], p[2]]);
-  const faces = [points.map((_, i) => i)];
+  const faces = points.length >= 2 ? [points.map((_, i) => i)] : [];
   return makePart(name, verts, faces, colorIdx);
 }
 
 // ---------- Editing Operations ----------
 
-export function applyTransformToSelection(basePart, mode, selIndices, xf) {
+export function applyTransformToSelection(basePart, mode, selIndices, xf, pivotOverride = null) {
   const part = clonePart(basePart);
   const { tx = 0, ty = 0, tz = 0, sa = 1, sx = 1, sy = 1, sz = 1, ry = 0 } = xf;
   const rad = (ry * Math.PI) / 180;
@@ -337,14 +337,18 @@ export function applyTransformToSelection(basePart, mode, selIndices, xf) {
 
   if (vertSet.size === 0) return part;
 
-  // Pivot = centroid of selected verts
+  // Pivot = override (e.g. shared centroid of multi-selected objects) or centroid of selected verts
   let cx = 0, cy = 0, cz = 0;
-  for (const vi of vertSet) {
-    cx += part.verts[vi][0];
-    cy += part.verts[vi][1];
-    cz += part.verts[vi][2];
+  if (pivotOverride) {
+    [cx, cy, cz] = pivotOverride;
+  } else {
+    for (const vi of vertSet) {
+      cx += part.verts[vi][0];
+      cy += part.verts[vi][1];
+      cz += part.verts[vi][2];
+    }
+    cx /= vertSet.size; cy /= vertSet.size; cz /= vertSet.size;
   }
-  cx /= vertSet.size; cy /= vertSet.size; cz /= vertSet.size;
 
   for (const vi of vertSet) {
     let x = (part.verts[vi][0] - cx) * sx * sa;
@@ -1195,6 +1199,66 @@ export function combineParts(parts, name = 'Combined Group') {
   }
   const welded = weldVertices(verts, faces, 1e-3);
   return makePart(name, welded.verts, welded.faces, 0);
+}
+
+export function splitSelectionToPart(part, mode, selIndices, name, colorIdx = 0) {
+  const sel = new Set(selIndices);
+  if (sel.size === 0) return { newPart: null, movedFaces: 0, reason: 'empty' };
+
+  const matchedMask = part.faces.map((f, fi) => {
+    if (mode === 'face') return sel.has(fi);
+    if (mode === 'edge') {
+      for (let i = 0; i < f.length; i++) {
+        const a = f[i], b = f[(i + 1) % f.length];
+        const key = a < b ? `${a}-${b}` : `${b}-${a}`;
+        if (sel.has(key)) return true;
+      }
+      return false;
+    }
+    if (mode === 'vertex') {
+      return f.some(vi => sel.has(vi));
+    }
+    return false;
+  });
+
+  const splitRawFaces = [];
+  const keepRawFaces = [];
+  for (let fi = 0; fi < part.faces.length; fi++) {
+    if (matchedMask[fi]) splitRawFaces.push(part.faces[fi]);
+    else keepRawFaces.push(part.faces[fi]);
+  }
+
+  if (splitRawFaces.length === 0) return { newPart: null, movedFaces: 0, reason: 'empty' };
+  if (keepRawFaces.length === 0) return { newPart: null, movedFaces: 0, reason: 'all' };
+
+  const compact = (rawFaces) => {
+    const used = new Map();
+    const verts = [];
+    const faces = [];
+    for (const f of rawFaces) {
+      const nf = [];
+      for (const vi of f) {
+        if (!used.has(vi)) {
+          used.set(vi, verts.length);
+          verts.push([...part.verts[vi]]);
+        }
+        nf.push(used.get(vi));
+      }
+      if (nf.length >= 3) faces.push(nf);
+    }
+    return { verts, faces };
+  };
+
+  const splitGeo = compact(splitRawFaces);
+  const keepGeo = compact(keepRawFaces);
+
+  part.verts = keepGeo.verts;
+  part.faces = keepGeo.faces;
+  part.seams = [];
+  part.uv = null;
+
+  const newPart = makePart(name || `${part.name} Split`, splitGeo.verts, splitGeo.faces, colorIdx);
+  return { newPart, movedFaces: splitGeo.faces.length };
 }
 
 // ---------- Manifold-3D CSG Booleans ----------

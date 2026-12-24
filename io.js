@@ -401,9 +401,9 @@ export function importPartsFromOBJ(objText, { genIdFn, nextColorFn, colorStart =
 }
 
 /**
- * Serialize full SliderModeler project (.smod JSON) including parts, seams, UVs, and 3D paint layers.
+ * Serialize full SliderModeler project (.smod JSON) including parts, seams, UVs, 3D paint layers, and custom stamps.
  */
-export function serializeProject(state) {
+export function serializeProject(state, { customStamps = [] } = {}) {
   const paintLayers = {};
   if (state.uvPaintLayers) {
     for (const [partId, layer] of state.uvPaintLayers.entries()) {
@@ -416,6 +416,18 @@ export function serializeProject(state) {
       }
     }
   }
+
+  const normalizedStamps = Array.isArray(customStamps)
+    ? customStamps
+        .filter(s => s && typeof s === 'object' && Array.isArray(s.points) && s.points.length >= 3)
+        .map(s => ({
+          id: String(s.id || `stamp_${Date.now()}`),
+          name: String(s.name || 'Custom Stamp'),
+          width: Number(s.width) || 20,
+          height: Number(s.height) || 20,
+          points: s.points.map(pt => [Number(pt[0]) || 0, Number(pt[1]) || 0])
+        }))
+    : [];
 
   const payload = {
     format: 'slidermodeler',
@@ -433,10 +445,13 @@ export function serializeProject(state) {
       mirror: p.mirror ? { ...p.mirror } : { enabled: false, axis: 'z' },
       seams: Array.isArray(p.seams) ? [...p.seams] : [],
       uv: p.uv || null,
+      wingConfig: p.wingConfig ? { ...p.wingConfig, stations: Array.isArray(p.wingConfig.stations) ? [...p.wingConfig.stations] : [] } : null,
+      ribMeta: p.ribMeta ? { ...p.ribMeta } : null,
       verts: p.verts.map(v => [v[0], v[1], v[2]]),
       faces: p.faces.map(f => [...f])
     })),
-    paintLayers
+    paintLayers,
+    customStamps: normalizedStamps
   };
 
   return JSON.stringify(payload, null, 2);
@@ -461,14 +476,41 @@ export function deserializeProject(jsonText) {
       : { enabled: false, axis: 'z' },
     seams: Array.isArray(p.seams) ? [...p.seams] : [],
     uv: p.uv || null,
+    wingConfig: p.wingConfig && typeof p.wingConfig === 'object' ? {
+      enabled: !!p.wingConfig.enabled,
+      axis: p.wingConfig.axis || 'z',
+      mode: p.wingConfig.mode === 'manual' ? 'manual' : 'auto',
+      count: Number.isFinite(Number(p.wingConfig.count)) ? Number(p.wingConfig.count) : 3,
+      stations: Array.isArray(p.wingConfig.stations) ? p.wingConfig.stations.map(Number).filter(Number.isFinite) : []
+    } : null,
+    ribMeta: p.ribMeta && typeof p.ribMeta === 'object' ? {
+      wingPartId: p.ribMeta.wingPartId || null,
+      axis: p.ribMeta.axis || 'z',
+      frac: Number.isFinite(Number(p.ribMeta.frac)) ? Number(p.ribMeta.frac) : 0.5,
+      side: Number.isFinite(Number(p.ribMeta.side)) ? Number(p.ribMeta.side) : 1,
+      pairPartId: p.ribMeta.pairPartId || null
+    } : null,
     verts: Array.isArray(p.verts) ? p.verts.map(v => [Number(v[0]) || 0, Number(v[1]) || 0, Number(v[2]) || 0]) : [],
     faces: Array.isArray(p.faces) ? p.faces.map(f => f.map(Number)) : []
   }));
+
+  const customStamps = Array.isArray(data.customStamps)
+    ? data.customStamps
+        .filter(s => s && typeof s === 'object' && Array.isArray(s.points) && s.points.length >= 3)
+        .map((s, idx) => ({
+          id: String(s.id || `stamp_load_${Date.now()}_${idx}`),
+          name: String(s.name || `Stamp ${idx + 1}`),
+          width: Number(s.width) || 20,
+          height: Number(s.height) || 20,
+          points: s.points.map(pt => [Number(pt[0]) || 0, Number(pt[1]) || 0])
+        }))
+    : [];
 
   return {
     parts,
     activePartId: data.activePartId || (parts[0]?.id ?? null),
     paintLayers: data.paintLayers && typeof data.paintLayers === 'object' ? data.paintLayers : {},
+    customStamps,
     uvViewMode: data.uvViewMode || 'none',
     projection: data.projection === 'ortho' ? 'ortho' : 'persp',
     displayMode: data.displayMode === 'solid' ? 'solid' : 'edit'

@@ -217,9 +217,15 @@ html[data-theme="light"] .tool-btn.accent { color: var(--accent); }
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 6px;
   margin-bottom: 8px;
 }
 .sec-head h3 { margin-bottom: 0; }
+.sec-head-btns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
 
 .btn-grid {
   display: grid;
@@ -380,6 +386,7 @@ select { flex: 1; }
   cursor: pointer;
 }
 .group-item:hover { border-color: var(--hover-border); }
+.group-item.selected { border-color: rgba(56, 189, 248, 0.55); background: rgba(56, 189, 248, 0.08); }
 .group-item.active { border-color: var(--accent); background: var(--active-item-bg); }
 .group-item .g-vis {
   background: none;
@@ -665,4 +672,204 @@ html[data-theme="light"] .insp-val.hi {
   width: 52px;
   min-width: 36px;
   cursor: pointer;
+}
+
+/* In-app Prompt Modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2000;
+}
+.modal-box {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px 16px;
+  width: 280px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.modal-box h4 {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text);
+}
+.modal-box input[type="text"] {
+  width: 100%;
+  box-sizing: border-box;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.stamps-modal-box {
+  width: 340px;
+  max-height: 70vh;
+}
+.stamps-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+.stamp-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 12px;
+}
+.stamp-row-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.stamp-row-name {
+  color: var(--text);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stamp-row-meta {
+  color: var(--muted, #94a3b8);
+  font-size: 11px;
+}
+.stamps-empty {
+  color: var(--muted, #94a3b8);
+  font-size: 12px;
+  padding: 12px 4px;
+  text-align: center;
+}
+
+/* FoamCAD 2D Pattern Sheet Overlay */
+#pattern-view {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+#pattern-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 6px 10px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+}
+.pt-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#pattern-toolbar select,
+#pattern-toolbar input[type="number"] {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 5px;
+  font-size: 11px;
+}
+#pattern-canvas-wrap {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  background: #0f172a;
+}
+#pattern-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+#pattern-statusbar {
+  padding: 4px 10px;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* Wing Builder Modal */
+.wing-modal-box {
+  width: 420px;
+  max-width: 94vw;
+}
+.wing-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 10px;
+  font-size: 11px;
+}
+.wing-form select,
+.wing-form input[type="number"] {
+  width: 100%;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 4px 6px;
+  font-size: 12px;
+  margin-top: 2px;
+}
+.wing-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.wing-grid label {
+  display: flex;
+  flex-direction: column;
+  font-size: 11px;
+  color: var(--muted);
+}
+.wb-metrics {
+  padding: 8px 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: var(--text);
+  line-height: 1.5;
+}
+
+/* Custom Airfoil Editor Modal */
+.airfoil-modal-box {
+  width: 560px;
+  max-width: 96vw;
+}
+#af-canvas {
+  width: 100%;
+  height: 240px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: crosshair;
+  display: block;
 }
