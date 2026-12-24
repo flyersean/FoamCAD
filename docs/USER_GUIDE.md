@@ -1,58 +1,333 @@
-# FoamCAD User Guide
+# FoamCAD — Complete User Guide
 
-## 1. Interface Overview
-
-- **Top Toolbar**: Switch between **3D Model** and **2D Pattern** views, load/save `.smod` projects, import/export `.obj`/`.stl`, and export 2D plans (**SVG**, **DXF**, **1:1 Tiled Print**).
-- **Left Tool Panel**: Selection and editing modes (`Object`, `Vertex`, `Edge`, `Face`, `Extrude`, `Loop Cut`, `Bevel`, `Measure`), Starter Presets, and the **Wing Builder**.
-- **Right Inspector**: Transform sliders (Move / Rotate / Scale), **Wing & Rib** settings, **Rib Location** slider, and **Foam Sheet** parameters (sheet width/height, foam thickness, crease angle).
+Welcome to **FoamCAD**, a browser-based 3D aircraft modeler and 2D foamboard plan generator. Whether you are designing your very first RC foamboard plane or building a custom scale warbird, this guide walks you through every tool in plain, step-by-step language.
 
 ---
 
-## 2. 3D Modeling Workflow
+## Table of Contents
 
-1. **Multi-Object Selection**: Hold `Shift` (or use the object list) to select multiple objects. Move and Scale sliders transform all selected objects together around their shared centroid.
-2. **Measure Tool**: Click two points in the 3D viewport to measure distance in millimeters. Switching to another tool automatically clears the measurement overlay.
-3. **File Import/Export**:
-   - `.smod`: Native FoamCAD project format (preserves wing settings, rib metadata, and materials).
-   - `.obj` / `.stl`: Standard 3D mesh exchange.
-
----
-
-## 3. Parametric Wing Builder & KFm Airfoils
-
-Open the **Wing Builder** to generate wings by span, root/tip chord, sweep, dihedral, and airfoil type:
-
-- **Standard / Armin Wings**: Built as foldable skins with optional automatic rib generation.
-- **KFm-2 / KFm-3 / KFm-4**: Configure **Wing Layers** and **Step Layers**. Each layer is generated as a separate `5 mm` (or configured foam thickness) object so the 2D unwrapper produces one flat sheet cutout per layer.
-
----
-
-## 4. Wing Definition, Ribs & Rib Location Tool
-
-Any object in the scene can be configured as a wing in the **Inspector**:
-
-1. Enable **Define as Wing (Auto-Slice Ribs)** and select the **Span Axis** (`Z`, `X`, or `Y`).
-2. Choose **Auto (Even)** (e.g., `3` ribs = Root `0%`, Center `50%`, Tip `100%`) or **Manual (%)** (comma-separated span stations such as `0, 35, 70, 100`).
-3. **3D Rib Objects & Rib Location Slider**:
-   - Click **Generate 3D Ribs** in the **Rib Location** panel to create live single-face 3D rib objects inside the wing.
-   - Select any 3D rib and drag the **Span %** slider (`0%–100%`) to reposition it along the wing span; its inset airfoil cross-section recalculates automatically.
-   - Toggle **Mirror Opposite Rib** on to move the paired Left/Right rib symmetrically, or off to adjust a single rib independently.
+1. [Quick Start: Your First 5 Minutes](#1-quick-start-your-first-5-minutes)
+2. [Understanding the Screen (Interface Overview)](#2-understanding-the-screen-interface-overview)
+3. [Moving Around in 3D (Navigation & Display)](#3-moving-around-in-3d-navigation--display)
+4. [Selecting Parts, Faces, Edges & Vertices](#4-selecting-parts-faces-edges--vertices)
+5. [Moving, Scaling & Rotating (Including Multiple Objects)](#5-moving-scaling--rotating-including-multiple-objects)
+6. [Aligning & Snapping Pieces Together](#6-aligning--snapping-pieces-together)
+7. [Shaping & Cutting Your Model (Modeling Tools)](#7-shaping--cutting-your-model-modeling-tools)
+8. [Tracing Blueprints (Reference Image Planes)](#8-tracing-blueprints-reference-image-planes)
+9. [Aircraft Presets & the Parametric Wing Builder](#9-aircraft-presets--the-parametric-wing-builder)
+10. [Wing Ribs & the Rib Location Tool](#10-wing-ribs--the-rib-location-tool)
+11. [2D Foamboard Patterns, Nesting & 1:1 Tiled Printing](#11-2d-foamboard-patterns-nesting--11-tiled-printing)
+12. [UV Unwrapping, 3D Painting & Textures](#12-uv-unwrapping-3d-painting--textures)
+13. [Saving, Opening & Importing/Exporting Files](#13-saving-opening--importingexporting-files)
+14. [Keyboard Shortcuts Reference](#14-keyboard-shortcuts-reference)
 
 ---
 
-## 5. 2D Pattern Unwrapping & 1:1 Printing
+## 1. Quick Start: Your First 5 Minutes
 
-Switch to **2D Pattern** view to inspect and export your foamboard sheets. The pattern automatically updates whenever the 3D model or sheet settings change.
+If you have never used a 3D modeling program before, here is the fastest way to see how FoamCAD works:
 
-- **Line Types (also shown on the Legend & Notes Sheet)**:
-  - **Solid Red**: `100%` Through-Cut.
-  - **Dashed Blue**: `50%` Score Fold (cut through one paper layer and foam core, leaving the outer paper as a hinge).
-  - **Amber**: `45°` Bevel / V-Groove.
-  - **Dashed Purple**: Rib location alignment marks projected onto wing skins.
-  - **Green Crosshair**: Rib datum mark at the vertical center of the rib's thickest point.
-- **Automatic Nesting**:
-  - Wing tip caps are separated and labeled (`Wing Tip (R)` / `Wing Tip (L)`).
-  - Parts are nested with a 2D polygon occupancy grid that avoids splitting parts whenever possible, minimizes total sheet count, and aligns long straight edges to foam sheet edges.
-- **Exporting**:
-  - **SVG / DXF**: Ready for laser cutters, CNC routers, or vector editors.
-  - **1:1 Tiled Print**: Generates a print-ready multi-page A4/Letter layout with alignment marks plus a dedicated **Legend & Notes** page with a `100 mm` scale verification bar.
+1. **Load a Starter Airplane:** In the **Left Panel**, under **Starter Presets**, click **✈ Trainer**. A complete high-wing foamboard trainer appears in the 3D viewport.
+2. **Look Around:** Hold the **left mouse button** on empty background space and drag to spin around the airplane. Scroll the **mouse wheel** to zoom in and out. Hold the **right mouse button** and drag to slide the view sideways.
+3. **See the Printable Plans:** At the top of the screen, click **2D Pattern** (next to **3D Model**). FoamCAD automatically unfolds every part of the airplane, slices the wing ribs, and packs them onto flat foamboard sheets ready to print.
+4. **Return to 3D:** Click **3D Model** to go back and edit the airplane. Any change you make in 3D automatically updates the 2D plans the next time you switch to **2D Pattern**.
+
+---
+
+## 2. Understanding the Screen (Interface Overview)
+
+FoamCAD is divided into four main areas:
+
+- **Top Toolbar:**
+  - **View Switcher:** Toggle between **3D Model** (designing your aircraft) and **2D Pattern** (viewing and printing flat foamboard sheets).
+  - **File ▾ Menu:** Save/Open FoamCAD `.smod` project files, Import/Export `.obj` and `.stl` 3D files, and manage saved custom stamps.
+  - **Selection & Modeling Modes:** `Object`, `Face`, `Edge` (`⟳ Loop`, `◪ Fill`), `Vertex`, `⌖ Align`, `✂ Knife`, `╱ Draw`, `🖌 Paint`, `📏 Measure`, and `✕ Delete`.
+  - **Snapping Controls:** `Grid` (with millimeter step size), `Face`, `Intersect`, and `Midpoint`.
+  - **Camera & Display:** `→ Ortho` / `→ Persp`, `3D`, `Top`, `Front`, `Side`, `⊥ Face`, `◩ Solid`, and `◫ X-Ray`.
+  - **Utilities:** Undo (`↶`), Redo (`↷`), Light/Dark Theme toggle, and `📖 Docs` (opens this guide).
+- **Left Panel:**
+  - **Starter Presets:** One-click starter aircraft (`✈ Trainer`, `△ Flying Wing`, `⬡ Warbird Fuse`) and the **📐 Wing Builder** button.
+  - **Primitives:** Basic 3D building blocks (`Box`, `Cylinder`, `Wedge`, `Nose Cone`, `Fuselage`, `Wing`, `P-47`).
+  - **Groups / Parts List:** Every separate piece of your model is listed here. You can select, rename, duplicate, hide/show, change color, delete, **+ Combine**, or **✂ Split** parts.
+  - **Mirror Mode:** Edit one half of a symmetrical part while the other half updates automatically.
+  - **Reference Images:** Load 3-view blueprints into the 3D scene to trace over.
+- **Center Viewport:** Your main interactive 3D workspace (or 2D pattern sheet viewer when in **2D Pattern** mode). A status bar at the top shows helpful hints, a badge in the top-right shows **Perspective** vs **Orthographic**, and the bottom bar shows live selection and snap readouts.
+- **Right Panel:** Context-sensitive tools for whatever you have selected — Slider Resolution, Element Inspector (including Wing & Rib settings), **Rib Location** slider, Transform (Move/Scale), Rotate, Push/Pull/Extrude/Inset, Stamp Shape, Booleans, UV Unwrap & 3D Paint, Knife, and Draw tools.
+  - *Tip:* Click any section header in the Left or Right Panel to collapse or expand it and keep your workspace tidy.
+
+---
+
+## 3. Moving Around in 3D (Navigation & Display)
+
+- **Orbit (Rotate View):** Left-drag on empty space (or middle-drag).
+- **Pan (Slide View):** Right-drag (or `Shift` + middle-drag).
+- **Zoom:** Scroll the mouse wheel.
+- **Perspective vs. Orthographic (`5`):** Click `→ Ortho` / `→ Persp` to switch camera modes.
+  - **Perspective** looks natural like a real camera (distant objects appear smaller).
+  - **Orthographic** removes perspective distortion so lines stay parallel and measurements line up 1:1 — ideal when tracing blueprints or checking alignment.
+- **Standard Views:** Click `3D`, `Top`, `Front`, or `Side` to snap the camera to a clean angle. Click `⊥ Face` (or press `N`) to point the camera straight at whatever face you currently have selected.
+- **Solid Display (`V`):** Shows clean shaded surfaces with only the main outer edges visible.
+- **X-Ray Mode (`X`):** Makes all objects semi-transparent so you can see and select faces, edges, or corners hidden inside or behind other parts.
+- **Constant Screen-Size Dots:** Corner dots (vertices), Knife/Draw points, and Measure points stay the same small pixel size on screen no matter how far you zoom in, so they never get in the way of tight detail work.
+
+---
+
+## 4. Selecting Parts, Faces, Edges & Vertices
+
+Every 3D object is made of three basic building blocks:
+- **Vertex (Corner Point):** A single point in 3D space.
+- **Edge (Line):** A straight line connecting two vertices.
+- **Face (Surface):** A flat panel bounded by 3 or more edges.
+
+Switch between selection modes using the top toolbar or number keys `1`–`4`:
+
+1. **Object (`1`):** Select whole parts (like a fuselage or a wing) to move, scale, rotate, duplicate, mirror, or combine them.
+   - **Selecting Multiple Objects:** Hold `Shift` and click parts either in the **Groups / Parts** list or directly in the 3D viewport.
+2. **Face (`2`):** Click any flat surface on the active part (`Shift+Click` to select multiple faces) to Push/Pull, Extrude, Inset, Stamp shapes, Split, or align the camera (`N`).
+   - Face clicks only target your **active object**, so you won't accidentally switch objects when clicking through overlapping parts. Clicking the same spot repeatedly cycles through stacked faces — pair this with **X-Ray (`X`)** to reach interior faces.
+3. **Edge (`3`):** Select lines on the active object (`Shift+Click` for multiple edges).
+   - **Edge Loop (`Alt+Click` or `⟳ Loop`):** Selects a whole connected ring of edges around a fuselage or wing in one click.
+   - **Fill Hole (`F` or `◪ Fill`):** Select 3 or more edges surrounding an open hole and press `F` to cap it with a new face.
+   - **Scale by Exact Edge Length:** With one edge selected, look in the **Inspector** (Right Panel), type a **Target mm** length, and apply it to scale the entire part proportionally so that edge matches your exact measurement.
+4. **Vertex (`4`):** Select individual corner points to move them with exact millimeter sliders, or select vertices across objects to **Align** them.
+   - When multiple objects are selected, vertex dots appear on all of them. The **last-selected** vertex glows **green** to mark it as the target for alignment.
+5. **Delete (`Delete` / `Backspace`):** Removes the currently selected object, face, edge, or vertex.
+
+### Combining & Splitting Parts
+- **`+ Combine`:** Merges your selected parts (if 2+ are selected) or all visible parts into a single part, automatically welding touching corners together.
+- **`✂ Split`:** In **Face**, **Edge**, or **Vertex** mode, select a portion of a part and click **✂ Split** to separate those faces into a brand-new part.
+
+---
+
+## 5. Moving, Scaling & Rotating (Including Multiple Objects)
+
+All dimensions in FoamCAD are in **millimeters (mm)** (1 inch = 25.4 mm).
+
+### Slider Resolution
+At the top of the Right Panel, choose how fine or coarse you want the sliders to feel:
+- **Coarse:** `10 mm` steps (`±300 mm` range) — great for big layout moves.
+- **Normal:** `1 mm` steps (`±150 mm` range) — everyday modeling.
+- **Fine:** `0.25 mm` steps (`±40 mm` range) — precise adjustments.
+- **Ultra:** `0.1 mm` steps (`±15 mm` range) — tiny fine-tuning.
+
+### Live Preview & Apply / Cancel
+Whenever you drag a **Move**, **Scale**, **Rotate**, or **Face** slider, you see a live preview in 3D.
+- Click **Apply** to keep the change (and save an Undo step).
+- Click **Cancel** to snap back to where you started.
+
+### Transforming Multiple Objects at Once
+In **Object (`1`)** mode, if you `Shift+Click` to select two or more parts:
+- **Move sliders (`X / Y / Z`)** move all selected parts together as a group.
+- **Scale sliders (`X / Y / Z` or Uniform)** scale all selected parts together around their shared center so their relative spacing stays intact.
+
+---
+
+## 6. Aligning & Snapping Pieces Together
+
+### Vertex Alignment (`⌖ Align`)
+The **⌖ Align** tool snaps parts or corners together with zero gap. It works in **Vertex (`4`)** mode in two ways:
+
+- **Snapping Two Separate Objects Together:**
+  1. In **Object (`1`)** mode, `Shift+Click` two or more parts, then switch to **Vertex (`4`)** mode.
+  2. Click a corner on the part you want to move, then `Shift+Click` the target corner on the stationary part. The **last-selected** corner turns **green** (the anchor).
+  3. Click **⌖ Align**. The first part slides rigidly so its chosen corner lands directly on the green anchor corner.
+  4. If you later click **+ Combine**, those touching corners weld into one clean vertex automatically.
+
+- **Merging Corners Inside a Single Object:**
+  1. In **Vertex (`4`)** mode on one object, select 2 or more vertices. The last-selected vertex turns **green**.
+  2. Click **⌖ Align**. All other selected vertices pull onto the green vertex and weld together, automatically cleaning up any collapsed faces or duplicate edges.
+
+### Snapping Controls
+In the top toolbar, you can independently turn on or off four snap helpers used by **Draw (`L`)**, **Knife (`K`)**, **Measure (`M`)**, and **Pivot** placement:
+- **Grid (`mm`):** Snaps clicks to the background grid at your chosen millimeter spacing.
+- **Face:** Snaps clicks directly onto the surface of any visible part.
+- **Intersect:** Snaps to existing corners **and** exact points where an edge passes through a face.
+- **Midpoint:** Snaps to the exact halfway point of any edge.
+
+---
+
+## 7. Shaping & Cutting Your Model (Modeling Tools)
+
+### Draw (`L`) vs. Knife (`K`)
+Both tools let you click points in 3D using the same snapping system. The difference is simple:
+
+- **╱ Draw (`L`) — Always creates a BRAND-NEW object:**
+  - **1 point + `Enter`:** Creates a standalone **Reference Point** you can snap or align to later.
+  - **2 points + `Enter`:** Creates a standalone **Reference Edge** (a measurable guide line visible even in Solid view).
+  - **3+ points + `Enter`** (or clicking the first point again): Creates a new flat **Drawn Shape** object.
+  - Press `Esc` to cancel, or switch tools to discard unfinished points.
+
+- **✂ Knife (`K`) — Always edits the ACTIVE object:**
+  - **Cut across faces (2+ points):** Click across edges or faces of the active part and press `Enter` (or **Apply Cut**) to slice those faces cleanly along your line.
+  - **Add new geometry:** If your points don't cross existing faces, pressing `Enter` adds a new vertex (1 pt), edge (2 pts), or face (3+ pts) directly into the active part.
+
+### Push/Pull, Extrude & Inset
+In **Face (`2`)** mode, select one or more faces and use the Right Panel:
+- **Push / Pull:** Moves the selected face inward or outward while stretching its connected side walls.
+- **Extrude:** Pulls out a brand-new section with fresh side walls (great for adding fuselage segments or motor mounts).
+- **Inset:** Creates a smaller copy of the face centered inside it, bordered by clean four-sided panels (great for making cockpit openings or lightening holes).
+
+### Stamp Shape on Face & Custom Stamps
+In **Face (`2`)** mode, select a flat face and open **Stamp Shape on Face** in the Right Panel:
+- Pick a preset (`Rectangle`, `9g Servo (23×12mm)`, `Polygon / Circle`, or any custom stamp you saved).
+- Adjust **Width**, **Height**, and **Offset U / V**, then click **Apply** to imprint that exact shape onto the face. You can then **Push/Pull** or **Delete** the stamped face to cut a servo pocket or hatch.
+
+**How to Save Your Own Custom Stamp:**
+1. Switch to **Top** view and use **╱ Draw (`L`)** to draw a closed flat shape (3+ points).
+2. With that flat shape selected in **Groups / Parts**, click **`★ Save as Stamp`**.
+3. Give it a name and click **OK**. It is now available in the **Stamp Shape → Preset** dropdown (and saved inside `.smod` project files).
+4. To view or delete saved stamps later, open **File ▾ → ★ Manage Stamps…**.
+
+### Mirror Mode
+Building a symmetrical fuselage or wing is much faster when you only edit one side:
+1. Select your part and pick the symmetry axis (`Z`, `X`, or `Y`) under **Mirror Mode** in the Left Panel.
+2. Click **Mirror** to split the part and display a live transparent reflection of the opposite half.
+3. Edit one half normally. Click **Align Seam** if any centerline corners drift off the center plane, and click **Finish / Apply** when done.
+
+### Booleans (CSG)
+Select two overlapping parts and use the **Booleans** panel to:
+- **Union:** Fuse both parts into one solid outer shell.
+- **Subtract:** Carve the second part out of the first part (e.g., cutting a battery bay or wing saddle).
+- **Intersect:** Keep only the volume where both parts overlap.
+
+### Measure Tool (`M`)
+Click **📏 Measure** (or press `M`) and click any two points in the scene. The Inspector displays the exact straight-line distance plus the `ΔX`, `ΔY`, and `ΔZ` distances in millimeters. When you switch to another tool, the measurement markers clear automatically.
+
+---
+
+## 8. Tracing Blueprints (Reference Image Planes)
+
+You can bring 3-view plans or photos right into the 3D scene to model over:
+
+1. In the Left Panel under **Reference Images**, click **`+ Side`**, **`+ Top`**, or **`+ Front`** and choose an image file from your computer.
+2. Adjust **Opacity** (transparency), **Width**, and **X / Y / Z** position so your views line up.
+3. **2-Point Calibration (`📏 2-Pt Scale`):** To make a blueprint match real-world millimeters exactly, click **`📏 2-Pt Scale`**, click two points on the image whose real distance you know (for example, the wingspan or fuselage length), type that distance in **mm**, and click **Apply**.
+
+---
+
+## 9. Aircraft Presets & the Parametric Wing Builder
+
+### Starter Presets
+In the Left Panel, click any preset to start with a ready-to-fly airframe you can customize:
+- **✈ Trainer:** High-wing box fuselage, Clark-Y main wing, horizontal & vertical stabilizers, and wing ribs.
+- **△ Flying Wing:** Swept KFm-2 flying wing with a center electronics pod.
+- **⬡ Warbird Fuse:** Lofted octagonal fuselage ready for shaping into a scale warbird.
+
+### Parametric Wing Builder (`📐 Wing Builder`)
+Click **📐 Wing Builder** in the Left Panel to generate an accurate 3D wing in seconds:
+
+- **Airfoil Catalog:**
+  - **Clark-Y:** Classic flat-bottom trainer airfoil — easy to build out of foamboard and very forgiving to fly.
+  - **NACA 00xx:** Symmetrical airfoil for aerobatics and 3D flying.
+  - **NACA 2412 / NACA 4412:** Cambered airfoils for efficient cruise and lift.
+  - **KFm-2 & KFm-3:** Kline-Fogelman stepped foamboard airfoils — built from flat stacked foam layers for ultra-fast construction with zero curved-skin folding.
+  - **Flat Plate:** Simple flat foamboard wing or tail surface.
+- **Geometry Controls:** Set **Wingspan**, **Root Chord**, **Tip Chord**, **Sweep**, **Dihedral** (upward V-angle for stability), **Washout** (tip twist to prevent tip stalls), **Thickness**, and **Facets** (how many flat foam panels approximate the curve).
+- **Live Aerodynamics Readout:** As you adjust sliders, the builder calculates **Wing Area**, **Aspect Ratio**, **MAC (Mean Aerodynamic Chord)**, and the recommended **25%–30% CG (Center of Gravity)** location so you know where to balance your plane before you cut a single piece of foam.
+
+---
+
+## 10. Wing Ribs & the Rib Location Tool
+
+FoamCAD generates internal wing ribs **live from your actual 3D wing mesh**, automatically inset by your chosen foamboard thickness so the skin wraps cleanly around them without sticking out at the trailing edge. Because ribs are sliced live from the 3D shape, **you can edit, scale, or reshape your wing at any time and your ribs will never be lost.**
+
+### Defining Any Object as a Wing
+1. Select any wing object in **Object (`1`)** mode.
+2. In the Right Panel under **Inspector**, check **Define as Wing (Auto-Slice Ribs)**.
+3. Choose the **Span Axis** (`Z`, `X`, or `Y` — whichever axis runs from wingtip to wingtip).
+4. Choose how to space your ribs:
+   - **Auto (Even):** Enter a rib count (for example, `3` ribs places a Root rib at `0%`, a Center rib at `50%`, and a Tip rib at `100%`).
+   - **Manual (%):** Type comma-separated percentages along the half-span (for example, `0, 30, 65, 100`).
+
+### Generating Live 3D Ribs & Using the Rib Location Slider
+If you want to see and fine-tune individual ribs right inside your 3D model:
+
+1. Select your Wing object and open the **Rib Location** section in the Right Panel.
+2. Click **Generate 3D Ribs**. FoamCAD creates each rib as a clean single-face 3D object inside the wing (and saves them with your `.smod` project).
+3. **Slide a Rib Along the Wing:** Select any generated 3D rib in the viewport or Parts list, then drag the **Span %** slider (`0%–100%`). As you slide the rib, FoamCAD recalculates its exact airfoil cross-section in real time to match the wing's taper, sweep, and dihedral at the new location.
+4. **Mirror Opposite Rib Toggle:**
+   - **On (Checked):** Moving a rib on the right wing automatically moves and recalculates its matching partner rib on the left wing.
+   - **Off (Unchecked):** Moves only the single selected rib independently (useful for asymmetric servo or battery bays).
+
+---
+
+## 11. 2D Foamboard Patterns, Nesting & 1:1 Tiled Printing
+
+Click **2D Pattern** in the top bar at any time to see your flat printable plans. The pattern updates automatically whenever you change your 3D model or sheet settings.
+
+### Sheet & Material Settings
+- **Sheet Size:** Choose standard **20" × 30" Dollar Tree Foamboard (DTFB)**, **30" × 20"**, **A1**, or **Depron** sheets.
+- **Foam Thickness (mm):** Sets the skin-thickness inset used for wing ribs (default `5 mm` for standard foamboard).
+- **Crease Angle (°):** Controls the angle threshold between flat panels that should be scored/folded vs. cut apart.
+
+### Smart Automatic Nesting
+FoamCAD's 2D polygon packer arranges your parts automatically using three priorities:
+1. **Avoid Cutting Pieces:** A part is never split across sheets if it can fit whole in any orientation. Only if a part is larger than an entire sheet will FoamCAD cleanly divide it into labeled pieces (`(1/2)`, `(2/2)`, etc.).
+2. **Fewest Sheets Possible:** Uses true 2D polygon nesting (not just bounding boxes), so smaller parts like ribs and stabilizers nest neatly into the empty space around L-shaped or curved fuselage skins.
+3. **Align Straight Edges to Sheet Edges:** Parts with long straight edges are automatically rotated and snapped flush against the outer border of the foamboard sheet to save you extra cuts.
+
+### Automatic Wing Details on the Plans
+- **Left & Right Root Ribs:** Symmetric wings automatically include both **Root Rib (R)** and **Root Rib (L)**.
+- **Separate Wing Tips:** Wing tip caps are automatically separated from the wing skins and clearly labeled **`Wing Tip (R)`** and **`Wing Tip (L)`** (or **`Wing Tip`** on single-sided wings).
+- **Rib Location Marks:** Dashed purple lines are drawn directly onto the unfolded wing skins showing the exact line where each rib glues in.
+- **Rib Datum Marks:** Every rib includes a green crosshair + circle datum mark located at the **vertical center of its thickest point** — ideal for aligning a spar or lining up ribs on a building board.
+
+### Reading the Plan Lines & Legend Sheet
+FoamCAD automatically appends a dedicated **Legend & Notes Sheet** after your part sheets so you always have a clear key (and a reserved area for build notes):
+- **Solid Red Line — 100% Through-Cut:** Cut all the way through the foam and both paper layers.
+- **Dashed Blue Line — 50% Score Fold:** Cut through the top paper and foam only, leaving the bottom paper intact as a hinge.
+- **Amber Shaded / Dashed — 45° Bevel / V-Groove:** Cut a 45° angled bevel or V-groove so thick foam folds cleanly to a sharp corner.
+- **Dashed Purple Line — Rib Location Mark:** Glue/alignment line on a wing skin showing where a rib sits.
+- **Green Crosshair — Rib Datum Mark:** Alignment reference at the vertical center of a rib's thickest point.
+- **100 mm Scale Check Bar:** Measure this bar with a ruler after printing to confirm your printer printed at exact 1:1 scale (100% / "Actual Size", not "Fit to Page").
+
+### Interactive 2D Tweaks & Exporting
+- **Manual Adjustments:** Click and drag any piece on the 2D sheet to move it, or use **↻ 15°** to rotate and **⇄ Flip** to mirror it.
+- **Export SVG:** Saves a 1:1 millimeter vector file ready for laser cutters, vinyl cutters, or Inkscape/Illustrator.
+- **Export DXF:** Saves a 1:1 CAD file with separate layers (`CUT`, `SCORE`, `RIB_MARK`, and `DATUM`).
+- **1:1 Tiled Print (US Letter / A4):** Splits your large foamboard sheets into overlapping home-printer pages with registration marks, automatically skips empty pages, and prints the **Legend & Notes Sheet** on its own clean page.
+
+---
+
+## 12. UV Unwrapping, 3D Painting & Textures
+
+If you want to paint custom liveries, camouflage, or panel lines onto your 3D aircraft:
+
+1. **Mark Seams:** In **Edge (`3`)** mode, select edges where the 3D shell should open up and click **Mark Seam** (or click **Auto Seams** to mark sharp edges automatically). Seams highlight in orange.
+2. **Unwrap UV:** Click **Unwrap UV** in the Right Panel to flatten the active part into a 2D texture layout.
+3. **Check or Load a Texture:** Click **Checker** to verify there is no stretching, or **Texture** to apply your own image file.
+4. **3D Paint (`P`):** Click **🖌 Paint** (or press `P`), choose a brush color and size, and paint directly onto the 3D airplane. Strokes stay cleanly inside each panel and update both the 3D view and 2D preview live.
+5. **Export UV Maps:** Export as **SVG** (1:1 vector), **PNG Map** (clean template), or **PNG +Draw** (template with your 3D painted artwork included).
+
+---
+
+## 13. Saving, Opening & Importing/Exporting Files
+
+Open the **File ▾** menu in the top toolbar for all project and file operations:
+
+- **💾 Save (`Ctrl+S`) / 📂 Open (`.smod`):** FoamCAD's native project format. Saves everything losslessly: all parts, colors, wing definitions, live 3D rib metadata, loose reference points/edges, mirror settings, UV seams, 3D painted artwork, and your custom stamps.
+- **⬇ Export / ⬆ Import OBJ (`.obj`):** Standard 3D mesh format with named parts and UV coordinates for sharing with Blender or other 3D apps.
+- **⬇ Export / ⬆ Import STL (`.stl`):** Standard 3D printing format (binary export, binary/ASCII import).
+
+---
+
+## 14. Keyboard Shortcuts Reference
+
+| Key | Action |
+|---|---|
+| `1` / `2` / `3` / `4` | Switch to Object / Face / Edge / Vertex mode |
+| `Shift + Click` | Select multiple objects, faces, edges, or vertices |
+| `Alt + Click` (Edge mode) | Select an entire connected edge loop |
+| `F` | Fill a hole from 3+ selected edges |
+| `K` | Knife tool (cut or add geometry to active object) |
+| `L` | Draw / Line tool (create a new point, edge, or shape object) |
+| `Enter` / `Esc` | Confirm or cancel active Knife / Draw points |
+| `P` | 3D Paint tool |
+| `M` | Measure tool |
+| `5` | Toggle Perspective / Orthographic camera |
+| `N` | Align camera straight at the selected face (`⊥ Face`) |
+| `V` | Toggle Solid display mode |
+| `X` | Toggle X-Ray (see-through) display mode |
+| `Delete` / `Backspace` | Delete selected object, face, edge, or vertex |
+| `Ctrl + Z` / `Ctrl + Y` | Undo / Redo |
+| `Ctrl + S` | Save project (`.smod`) |
