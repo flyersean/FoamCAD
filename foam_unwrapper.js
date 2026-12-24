@@ -355,8 +355,13 @@ function finalizeIsland(part, placed, foldEdgeMap, islandIndex, ribPlanes = []) 
   }
 
   const facesOut = [];
+  const faceUVs = part.uv && part.uv.faceUVs ? part.uv.faceUVs : null;
   for (const [fi, pts] of placed.entries()) {
-    facesOut.push({ faceId: fi, pts2d: pts.map(p => ({ ...p })) });
+    const fuv = faceUVs && faceUVs[fi] && faceUVs[fi].length === pts.length ? faceUVs[fi] : null;
+    facesOut.push({
+      faceId: fi,
+      pts2d: pts.map((p, idx) => (fuv ? { ...p, u: fuv[idx][0], v: fuv[idx][1] } : { ...p }))
+    });
   }
 
   // Only keep real fold edges (skip coplanar < 2 deg edges so flat foam stays clean)
@@ -733,11 +738,16 @@ function clipPolygonHalfPlane(pts, axis, val, keepLess) {
     const da = a[axis] - val;
     const db = b[axis] - val;
     const t = Math.abs(da - db) < 1e-9 ? 0.5 : da / (da - db);
-    return {
+    const pt = {
       vId: -1,
       x: a.x + t * (b.x - a.x),
       y: a.y + t * (b.y - a.y)
     };
+    if (a.u != null && b.u != null && a.v != null && b.v != null) {
+      pt.u = a.u + t * (b.u - a.u);
+      pt.v = a.v + t * (b.v - a.v);
+    }
+    return pt;
   };
   const out = [];
   for (let i = 0; i < pts.length; i++) {
@@ -1706,6 +1716,68 @@ function attachRibDatumToIsland(isl) {
  * Level 1 optimization: avoid cutting pieces unless they exceed the sheet in both 0° and 90°.
  * Level 2 optimization: minimize total sheet count with zero overlap using MaxRects bin packing.
  */
+export function renderIslandPaintCanvas(isl, paintCanvas, pxPerMm = 3) {
+  if (!isl || !paintCanvas || typeof document === 'undefined') return null;
+  if (!isl.faces || isl.faces.length === 0) return null;
+
+  const hasUV = isl.faces.some(f => f.pts2d && f.pts2d.length >= 3 && f.pts2d.every(p => p.u != null && p.v != null));
+  if (!hasUV) return null;
+
+  // Keep canvas dimensions reasonable while staying crisp for 1:1 printing
+  const maxDim = 2048;
+  const scale = Math.min(pxPerMm, maxDim / Math.max(isl.width, isl.height, 1));
+  const cw = Math.max(1, Math.ceil(isl.width * scale));
+  const ch = Math.max(1, Math.ceil(isl.height * scale));
+
+  const out = document.createElement('canvas');
+  out.width = cw;
+  out.height = ch;
+  const ctx = out.getContext('2d');
+  const W = paintCanvas.width;
+  const H = paintCanvas.height;
+
+  for (const f of isl.faces) {
+    const pts = f.pts2d;
+    if (!pts || pts.length < 3) continue;
+    if (!pts.every(p => p.u != null && p.v != null)) continue;
+
+    const p0 = pts[0];
+    const sx0 = p0.u * W, sy0 = (1 - p0.v) * H;
+    const dx0 = p0.x * scale, dy0 = p0.y * scale;
+
+    for (let i = 1; i < pts.length - 1; i++) {
+      const p1 = pts[i];
+      const p2 = pts[i + 1];
+      const sx1 = p1.u * W, sy1 = (1 - p1.v) * H;
+      const sx2 = p2.u * W, sy2 = (1 - p2.v) * H;
+      const dx1 = p1.x * scale, dy1 = p1.y * scale;
+      const dx2 = p2.x * scale, dy2 = p2.y * scale;
+
+      const denom = (sx1 - sx0) * (sy2 - sy0) - (sx2 - sx0) * (sy1 - sy0);
+      if (Math.abs(denom) < 1e-6) continue;
+
+      const a = ((dx1 - dx0) * (sy2 - sy0) - (dx2 - dx0) * (sy1 - sy0)) / denom;
+      const b = ((dy1 - dy0) * (sy2 - sy0) - (dy2 - dy0) * (sy1 - sy0)) / denom;
+      const c = ((dx2 - dx0) * (sx1 - sx0) - (dx1 - dx0) * (sx2 - sx0)) / denom;
+      const d = ((dy2 - dy0) * (sx1 - sx0) - (dy1 - dy0) * (sx2 - sx0)) / denom;
+      const e = dx0 - a * sx0 - c * sy0;
+      const f_t = dy0 - b * sx0 - d * sy0;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(dx0, dy0);
+      ctx.lineTo(dx1, dy1);
+      ctx.lineTo(dx2, dy2);
+      ctx.closePath();
+      ctx.clip();
+      ctx.transform(a, b, c, d, e, f_t);
+      ctx.drawImage(paintCanvas, 0, 0);
+      ctx.restore();
+    }
+  }
+  return out;
+}
+
 export function unwrapPartsToSheets(parts, options = {}) {
   const {
     sheetW = 508,     // 20" DTFB default
@@ -1714,7 +1786,8 @@ export function unwrapPartsToSheets(parts, options = {}) {
     gap = 8,
     foamThickness = 5,
     creaseAngleDeg = 135,
-    extraIslands = []
+    extraIslands = [],
+    paintCanvases = null
   } = options;
 
   const usableW = Math.max(20, sheetW - margin * 2);
@@ -1772,7 +1845,12 @@ export function unwrapPartsToSheets(parts, options = {}) {
   }
 
   const allIslands = bestPack ? bestPack.packed : [];
-  allIslands.forEach((isl, idx) => { isl.id = idx + 1; });
+  allIslands.forEach((isl, idx) => {
+    isl.id = idx + 1;
+    if (paintCanvases && isl.partId != null && paintCanvases.has(isl.partId)) {
+      isl.paintCanvas = renderIslandPaintCanvas(isl, paintCanvases.get(isl.partId), 3);
+    }
+  });
   const numPartSheets = allIslands.length > 0
     ? Math.max(1, ...allIslands.map(i => (i.sheetIndex || 0) + 1))
     : 1;
@@ -1841,6 +1919,10 @@ export function exportPatternSVG(patternData, showLabels = true) {
     const rot = isl.rotation || 0;
     const flip = isl.flipped ? ` translate(${isl.width.toFixed(2)},0) scale(-1,1)` : '';
     lines.push(`  <g transform="translate(${ox.toFixed(2)},${oy.toFixed(2)}) rotate(${rot.toFixed(1)},${cx.toFixed(2)},${cy.toFixed(2)})${flip}">`);
+    if (isl.paintCanvas) {
+      const dataUrl = isl.paintCanvas.toDataURL('image/png');
+      lines.push(`    <image href="${dataUrl}" x="0" y="0" width="${isl.width.toFixed(2)}" height="${isl.height.toFixed(2)}" preserveAspectRatio="none" />`);
+    }
     for (const fe of isl.foldEdges) {
       const cls = fe.needsChamfer ? 'bevel' : 'score';
       lines.push(`    <line class="${cls}" x1="${fe.p1.x.toFixed(2)}" y1="${fe.p1.y.toFixed(2)}" x2="${fe.p2.x.toFixed(2)}" y2="${fe.p2.y.toFixed(2)}" />`);
@@ -1960,6 +2042,10 @@ export function buildTiledPrintHTML(patternData, paper = 'letter', showLabels = 
           const rot = isl.rotation || 0;
           const flip = isl.flipped ? ` translate(${isl.width.toFixed(2)},0) scale(-1,1)` : '';
           svgParts.push(`<g transform="translate(${isl.x.toFixed(2)},${isl.y.toFixed(2)}) rotate(${rot.toFixed(1)},${cx.toFixed(2)},${cy.toFixed(2)})${flip}">`);
+          if (isl.paintCanvas) {
+            const dataUrl = isl.paintCanvas.toDataURL('image/png');
+            svgParts.push(`<image href="${dataUrl}" x="0" y="0" width="${isl.width.toFixed(2)}" height="${isl.height.toFixed(2)}" preserveAspectRatio="none" />`);
+          }
           for (const fe of isl.foldEdges) {
             const cls = fe.needsChamfer ? 'bevel' : 'score';
             svgParts.push(`<line class="${cls}" x1="${fe.p1.x.toFixed(2)}" y1="${fe.p1.y.toFixed(2)}" x2="${fe.p2.x.toFixed(2)}" y2="${fe.p2.y.toFixed(2)}" />`);

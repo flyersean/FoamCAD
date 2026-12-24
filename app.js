@@ -3731,6 +3731,7 @@ function paintStrokeAt(part, uv, prevUV) {
   ctx.restore();
 
   compositePaintLayer(part);
+  foamState.patternDirty = true;
 }
 
 canvas.addEventListener('pointerdown', (e) => {
@@ -4447,6 +4448,7 @@ document.getElementById('btn-paint-clear')?.addEventListener('click', () => {
   }
   layer.paintCtx.clearRect(0, 0, layer.paintCanvas.width, layer.paintCanvas.height);
   compositePaintLayer(part);
+  foamState.patternDirty = true;
   updateUVPanel();
   setStatus(`Cleared 3D drawing on "${part.name}".`);
 });
@@ -4866,9 +4868,15 @@ function runFoamUnwrap(activeOnly = false) {
     return;
   }
 
+  const paintCanvases = new Map();
+  for (const [partId, layer] of state.uvPaintLayers.entries()) {
+    if (layer && layer.paintCanvas) paintCanvases.set(partId, layer.paintCanvas);
+  }
+
   foamState.patternData = unwrapPartsToSheets(targetParts, {
     ...opts,
-    extraIslands: activeOnly ? [] : foamState.extraRibIslands
+    extraIslands: activeOnly ? [] : foamState.extraRibIslands,
+    paintCanvases
   });
   foamState.patternDirty = false;
   pv.setData(foamState.patternData);

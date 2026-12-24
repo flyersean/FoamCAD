@@ -289,15 +289,29 @@ FoamCAD automatically appends a dedicated **Legend & Notes Sheet** after your pa
 
 ---
 
-## 12. UV Unwrapping, 3D Painting & Textures
+## 12. UV Unwrapping, 3D Painting & Transferring Marks to Plans
 
-If you want to paint custom liveries, camouflage, or panel lines onto your 3D aircraft:
+The **3D Paint** tool lets you draw directly onto your 3D aircraft — and **everything you paint automatically transfers onto your 2D foamboard cutting plans** (in the 2D Pattern view, **1:1 SVG** export, and **1:1 Tiled Print** pages).
 
-1. **Mark Seams:** In **Edge (`3`)** mode, select edges where the 3D shell should open up and click **Mark Seam** (or click **Auto Seams** to mark sharp edges automatically). Seams highlight in orange.
-2. **Unwrap UV:** Click **Unwrap UV** in the Right Panel to flatten the active part into a 2D texture layout.
-3. **Check or Load a Texture:** Click **Checker** to verify there is no stretching, or **Texture** to apply your own image file.
-4. **3D Paint (`P`):** Click **🖌 Paint** (or press `P`), choose a brush color and size, and paint directly onto the 3D airplane. Strokes stay cleanly inside each panel and update both the 3D view and 2D preview live.
-5. **Export UV Maps:** Export as **SVG** (1:1 vector), **PNG Map** (clean template), or **PNG +Draw** (template with your 3D painted artwork included).
+### Why Paint on the 3D Model?
+
+- **Paint Schemes & Liveries:** Sketch camouflage patterns, invasion stripes, racing stripes, roundels, or color-block boundaries on the 3D airplane so you can trace or mask them directly from the printed 1:1 plans.
+- **Hardware & Component Locations:** Mark exact mounting spots for parts that are not made of foamboard — such as **landing gear mounts, gun barrels, servo cutouts, control horns, battery hatches, motor vents, or spar slots**. When you print the plans, those marks appear in the exact 1:1 location on each flat foam piece.
+
+### Step-by-Step: Painting onto Your Model & Plans
+
+1. **Select a Part:** Click the part you want to paint (for example, the fuselage or main wing).
+2. **Enter 3D Paint Mode (`P`):** Click **🖌 Paint** in the top toolbar (or press `P`). If the part does not have a UV map yet, FoamCAD automatically unwraps it for you.
+3. **Choose Brush Settings:** In the **UV Map & Unwrap** section of the Right Panel, pick a **Brush Color**, adjust the **Brush Size** slider, or toggle **Eraser** to remove mistakes. Click **Clear** to wipe all paint from the active part.
+4. **Paint Directly on the 3D Model:** Click and drag on any surface of the airplane. Strokes stay cleanly inside each panel and update both the 3D view and the 2D UV preview live.
+5. **View & Print on Your 2D Plans:** Switch to **2D Pattern** in the top bar. FoamCAD automatically maps your 3D painted strokes onto the matching flat foam pieces (even if a piece was rotated, flipped, or split across sheets). Your paint marks are included automatically when you click **SVG (1:1)** or **Print 1:1 (Letter / A4)**.
+
+### Manual UV Controls & Textures (Optional)
+
+- **Mark Seams:** In **Edge (`3`)** mode, select edges where the 3D shell should open up and click **Mark Seam** (or click **Auto Seams** to mark sharp edges automatically). Seams highlight in orange.
+- **Unwrap UV:** Click **Unwrap UV** in the Right Panel to rebuild the 2D texture layout after changing seams.
+- **Check or Load a Texture:** Click **Checker** to verify there is no stretching, or **Texture** to apply your own image file.
+- **Export UV Maps:** Export the standalone UV layout as **SVG** (1:1 vector), **PNG Map** (clean template), or **PNG +Draw** (template with your 3D painted artwork included).
 
 ---
 

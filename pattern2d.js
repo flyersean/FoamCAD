@@ -432,6 +432,11 @@ export class PatternView2D {
         }
       }
 
+      // 3D Painted Markings (paint schemes, landing gear / gun barrel / hardware locations)
+      if (isl.paintCanvas) {
+        ctx.drawImage(isl.paintCanvas, 0, 0, isl.width, isl.height);
+      }
+
       // Chamfer / Bevel Zones + Score Lines
       for (const fe of isl.foldEdges) {
         if (fe.needsChamfer && fe.bevelWidth > 0.2) {
