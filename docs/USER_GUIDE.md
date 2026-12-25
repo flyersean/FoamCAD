@@ -327,21 +327,28 @@ Open the **File ▾** menu in the top toolbar for all project and file operation
 
 ## 14. Keyboard Shortcuts Reference
 
+Press **`?`** (or open **Docs ▾ → ⌨ Keyboard Shortcuts**) at any time to view this reference inside FoamCAD.
+
 | Key | Action |
 |---|---|
 | `1` / `2` / `3` / `4` | Switch to Object / Face / Edge / Vertex mode |
+| `S` | Toggle **Box Select** (Left→Right: touching/inside; Right→Left: fully inside; `Shift+Drag` adds) |
 | `Shift + Click` | Select multiple objects, faces, edges, or vertices |
 | `Alt + Click` (Edge mode) | Select an entire connected edge loop |
 | `F` | Fill a hole from 3+ selected edges |
-| `K` | Knife tool (cut or add geometry to active object) |
+| `K` | Knife tool (cut faces or create loose 2-vertex edges in active object) |
 | `L` | Draw / Line tool (create a new point, edge, or shape object) |
-| `Enter` / `Esc` | Confirm or cancel active Knife / Draw points |
 | `P` | 3D Paint tool |
 | `M` | Measure tool |
+| `Ctrl + X` / `Ctrl + Y` / `Ctrl + Z` | Focus Transform **Move X / Y / Z** |
+| `Tab + A` / `X` / `Y` / `Z` | Focus Transform **Scale All / X / Y / Z** |
 | `5` | Toggle Perspective / Orthographic camera |
+| `7` / `8` / `9` / `0` | Top (XZ) / Front (YZ) / Side (XY) / 3D Perspective view |
 | `N` | Align camera straight at the selected face (`⊥ Face`) |
 | `V` | Toggle Solid display mode |
 | `X` | Toggle X-Ray (see-through) display mode |
+| `Enter` / `Esc` | Confirm or cancel active tool / transform |
 | `Delete` / `Backspace` | Delete selected object, face, edge, or vertex |
-| `Ctrl + Z` / `Ctrl + Y` | Undo / Redo |
+| `Ctrl + Shift + Z` / `Ctrl + Shift + Y` | Undo / Redo |
 | `Ctrl + S` | Save project (`.smod`) |
+| `?` | Open Keyboard Shortcuts popup |

@@ -454,7 +454,8 @@ export function serializeProject(state, { customStamps = [] } = {}) {
         dataUrl: p.refImage.dataUrl || null
       } : null,
       verts: p.verts.map(v => [v[0], v[1], v[2]]),
-      faces: p.faces.map(f => [...f])
+      faces: p.faces.map(f => [...f]),
+      looseEdges: Array.isArray(p.looseEdges) ? p.looseEdges.map(([a, b]) => [a, b]) : []
     })),
     paintLayers,
     customStamps: normalizedStamps
@@ -503,7 +504,8 @@ export function deserializeProject(jsonText) {
       dataUrl: p.refImage.dataUrl || null
     } : null,
     verts: Array.isArray(p.verts) ? p.verts.map(v => [Number(v[0]) || 0, Number(v[1]) || 0, Number(v[2]) || 0]) : [],
-    faces: Array.isArray(p.faces) ? p.faces.map(f => f.map(Number)) : []
+    faces: Array.isArray(p.faces) ? p.faces.map(f => f.map(Number)) : [],
+    looseEdges: Array.isArray(p.looseEdges) ? p.looseEdges.map(([a, b]) => [Number(a), Number(b)]) : []
   }));
 
   const customStamps = Array.isArray(data.customStamps)

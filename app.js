@@ -27,6 +27,7 @@ import {
   stampShapeOnFace,
   knifeCutPart,
   loopCutPart,
+  previewLoopCut,
   evaluateMirroredPart,
   buildMirroredGhostPart,
   slicePartForMirror,
@@ -35,7 +36,8 @@ import {
   combineParts,
   splitSelectionToPart,
   booleanOp,
-  fillFaceFromEdges
+  fillFaceFromEdges,
+  smoothPartSelection
 } from './engine.js';
 import { initDevLog, devLog } from './devlog.js';
 import { PatternView2D } from './pattern2d.js';
@@ -82,6 +84,8 @@ const state = {
   selectedFaces: new Set(),
   selectedEdges: new Set(),
   selectedVerts: new Set(),
+  boxSelectActive: false,
+  boxDrag: null,
   alignVertPicks: [], // ordered [{ partId, vertIdx }] for cross-object vertex alignment (last = target)
   xfBasePart: null, // snapshot before slider drag
   xf: { tx: 0, ty: 0, tz: 0, sa: 1, sx: 1, sy: 1, sz: 1 },
@@ -282,7 +286,7 @@ snapMarker.renderOrder = 999;
 snapMarker.visible = false;
 scene.add(snapMarker);
 
-// Loop cut preview plane
+// Loop cut preview plane (fallback for non-quad meshes) & topological loop line
 const loopPlaneMesh = new THREE.Mesh(
   new THREE.PlaneGeometry(1, 1),
   new THREE.MeshBasicMaterial({
@@ -295,6 +299,14 @@ const loopPlaneMesh = new THREE.Mesh(
 );
 loopPlaneMesh.visible = false;
 scene.add(loopPlaneMesh);
+
+const loopPreviewLines = new THREE.LineSegments(
+  new THREE.BufferGeometry(),
+  new THREE.LineBasicMaterial({ color: 0x38bdf8, depthTest: false })
+);
+loopPreviewLines.renderOrder = 998;
+loopPreviewLines.visible = false;
+scene.add(loopPreviewLines);
 
 // Ground raycast plane
 const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -494,7 +506,14 @@ function buildEdgeLines(part, color = 0x111827) {
     for (let i = 0; i < f.length; i++) {
       const a = part.verts[f[i]];
       const b = part.verts[f[(i + 1) % f.length]];
-      pts.push(a[0], a[1], a[2], b[0], b[1], b[2]);
+      if (a && b) pts.push(a[0], a[1], a[2], b[0], b[1], b[2]);
+    }
+  }
+  if (Array.isArray(part.looseEdges)) {
+    for (const [ai, bi] of part.looseEdges) {
+      const a = part.verts[ai];
+      const b = part.verts[bi];
+      if (a && b) pts.push(a[0], a[1], a[2], b[0], b[1], b[2]);
     }
   }
   const geo = new THREE.BufferGeometry();
@@ -616,6 +635,18 @@ function rebuildScene() {
         new THREE.LineBasicMaterial({ color: isActive ? 0x1e293b : 0x0f172a, transparent: true, opacity: 0.75 })
       );
       meshGroup.add(featEdges);
+      if (Array.isArray(part.looseEdges) && part.looseEdges.length > 0) {
+        const lPts = [];
+        for (const [ai, bi] of part.looseEdges) {
+          const a = part.verts[ai], b = part.verts[bi];
+          if (a && b) lPts.push(a[0], a[1], a[2], b[0], b[1], b[2]);
+        }
+        if (lPts.length > 0) {
+          const lGeo = new THREE.BufferGeometry();
+          lGeo.setAttribute('position', new THREE.Float32BufferAttribute(lPts, 3));
+          meshGroup.add(new THREE.LineSegments(lGeo, new THREE.LineBasicMaterial({ color: isActive ? 0x93c5fd : 0x34d399 })));
+        }
+      }
     } else {
       const edgeColor = isActive ? 0x93c5fd : (isPartSelected(part.id) ? 0x38bdf8 : (isWireOnly ? 0x34d399 : 0x1e293b));
       const edges = buildEdgeLines(part, edgeColor);
@@ -765,38 +796,44 @@ function rebuildScene() {
       const seen = new Set();
       const upVec = new THREE.Vector3(0, 1, 0);
       const edgeHitMat = new THREE.MeshBasicMaterial({ visible: false });
+      const addSelectableEdge = (a, b) => {
+        if (!part.verts[a] || !part.verts[b]) return;
+        const key = a < b ? `${a}-${b}` : `${b}-${a}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        const va = new THREE.Vector3(...part.verts[a]);
+        const vb = new THREE.Vector3(...part.verts[b]);
+        const dir = new THREE.Vector3().subVectors(vb, va);
+        const len = dir.length();
+        if (len < 1e-4) return;
+        const mid = new THREE.Vector3().copy(va).add(vb).multiplyScalar(0.5);
+        const quat = new THREE.Quaternion().setFromUnitVectors(upVec, dir.normalize());
+        const selected = state.selectedEdges.has(key);
+        const cyl = new THREE.Mesh(
+          new THREE.CylinderGeometry(selected ? 0.45 : 0.22, selected ? 0.45 : 0.22, len, 6),
+          new THREE.MeshBasicMaterial({ color: selected ? 0xf59e0b : 0x38bdf8, depthTest: !selected })
+        );
+        cyl.position.copy(mid);
+        cyl.quaternion.copy(quat);
+        if (selected) cyl.renderOrder = 998;
+        overlayGroup.add(cyl);
+
+        const hitCyl = new THREE.Mesh(
+          new THREE.CylinderGeometry(1.8, 1.8, len, 6),
+          edgeHitMat
+        );
+        hitCyl.position.copy(mid);
+        hitCyl.quaternion.copy(quat);
+        overlayGroup.add(hitCyl);
+        edgePickMeshes.push({ mesh: hitCyl, partId: part.id, edgeKey: key });
+      };
       for (const f of part.faces) {
         for (let i = 0; i < f.length; i++) {
-          const a = f[i], b = f[(i + 1) % f.length];
-          const key = a < b ? `${a}-${b}` : `${b}-${a}`;
-          if (seen.has(key)) continue;
-          seen.add(key);
-          const va = new THREE.Vector3(...part.verts[a]);
-          const vb = new THREE.Vector3(...part.verts[b]);
-          const dir = new THREE.Vector3().subVectors(vb, va);
-          const len = dir.length();
-          if (len < 1e-4) continue;
-          const mid = new THREE.Vector3().copy(va).add(vb).multiplyScalar(0.5);
-          const quat = new THREE.Quaternion().setFromUnitVectors(upVec, dir.normalize());
-          const selected = state.selectedEdges.has(key);
-          const cyl = new THREE.Mesh(
-            new THREE.CylinderGeometry(selected ? 0.45 : 0.22, selected ? 0.45 : 0.22, len, 6),
-            new THREE.MeshBasicMaterial({ color: selected ? 0xf59e0b : 0x38bdf8, depthTest: !selected })
-          );
-          cyl.position.copy(mid);
-          cyl.quaternion.copy(quat);
-          if (selected) cyl.renderOrder = 998;
-          overlayGroup.add(cyl);
-
-          const hitCyl = new THREE.Mesh(
-            new THREE.CylinderGeometry(1.8, 1.8, len, 6),
-            edgeHitMat
-          );
-          hitCyl.position.copy(mid);
-          hitCyl.quaternion.copy(quat);
-          overlayGroup.add(hitCyl);
-          edgePickMeshes.push({ mesh: hitCyl, partId: part.id, edgeKey: key });
+          addSelectableEdge(f[i], f[(i + 1) % f.length]);
         }
+      }
+      if (Array.isArray(part.looseEdges)) {
+        for (const [a, b] of part.looseEdges) addSelectableEdge(a, b);
       }
     }
 
@@ -868,15 +905,41 @@ function rebuildScene() {
   updateSelectionIndicator();
 }
 
+function getLoopCutSeedEdge() {
+  if (state.mode === 'edge' && state.selectedEdges.size === 1) {
+    return Array.from(state.selectedEdges)[0];
+  }
+  return null;
+}
+
 function updateLoopPreview() {
   const show = document.getElementById('loop-preview').checked;
   const part = getActivePart();
   if (!show || !part) {
     loopPlaneMesh.visible = false;
+    loopPreviewLines.visible = false;
     return;
   }
   const axis = document.getElementById('loop-axis').value;
   const frac = parseFloat(document.getElementById('sl-loop-pos').value) / 100;
+  const seedEdge = getLoopCutSeedEdge();
+  const prev = previewLoopCut(part, axis, frac, seedEdge);
+
+  if (prev && prev.segments.length > 0) {
+    loopPlaneMesh.visible = false;
+    const positions = [];
+    for (const [a, b] of prev.segments) {
+      positions.push(a[0], a[1], a[2], b[0], b[1], b[2]);
+    }
+    loopPreviewLines.geometry.dispose();
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    loopPreviewLines.geometry = geom;
+    loopPreviewLines.visible = true;
+    return;
+  }
+
+  loopPreviewLines.visible = false;
   const bb = getBoundingBox(part);
   const sx = Math.max(bb.max[0] - bb.min[0], 20) * 1.25;
   const sy = Math.max(bb.max[1] - bb.min[1], 20) * 1.25;
@@ -2723,12 +2786,16 @@ document.getElementById('btn-apply-loop').addEventListener('click', () => {
   pushUndo();
   const axis = document.getElementById('loop-axis').value;
   const frac = parseFloat(slLoopPos.value) / 100;
-  loopCutPart(part, axis, frac);
+  const seedEdge = getLoopCutSeedEdge();
+  loopCutPart(part, axis, frac, seedEdge);
   chkLoopPreview.checked = false;
   state.selectedFaces.clear();
+  state.selectedEdges.clear();
   state.selectedVerts.clear();
   rebuildAll();
-  setStatus(`Applied Loop Cut on ${axis.toUpperCase()} at ${(frac * 100).toFixed(1)}%.`);
+  setStatus(seedEdge
+    ? `Applied Loop Cut on selected edge ring at ${(frac * 100).toFixed(1)}%.`
+    : `Applied Loop Cut on ${axis.toUpperCase()} at ${(frac * 100).toFixed(1)}%.`);
 });
 
 document.getElementById('btn-cancel-loop').addEventListener('click', () => {
@@ -3115,9 +3182,16 @@ function setMode(m) {
     updateMeasureVisuals();
   }
   state.mode = m;
-  document.querySelectorAll('#select-modes .tool-btn[data-mode]').forEach(b => {
+  document.querySelectorAll('#topbar [data-mode]').forEach(b => {
     b.classList.toggle('active', b.dataset.mode === m);
   });
+  const toolsTrigger = document.getElementById('btn-tools-menu');
+  if (toolsTrigger) {
+    const toolLabels = { knife: '✂ Knife ▾', line: '╱ Draw ▾', paint: '🖌 Paint ▾', measure: '📏 Measure ▾' };
+    toolsTrigger.textContent = toolLabels[m] || 'Tools ▾';
+    toolsTrigger.classList.toggle('active', !!toolLabels[m]);
+  }
+  highlightRightPaneForMode(m);
   snapMarker.visible = (m === 'line' || m === 'knife' || m === 'measure');
   if (m === 'knife') {
     setStatus('Knife mode — click an edge or vertex, then across a face to another edge/vertex. Press Enter or Apply Cut.');
@@ -3141,7 +3215,26 @@ function setMode(m) {
   updateUVPanel();
 }
 
-document.querySelectorAll('#select-modes .tool-btn[data-mode]').forEach(btn => {
+function highlightRightPaneForMode(m) {
+  document.querySelectorAll('#right-panel .panel-sec.panel-active').forEach(sec => {
+    sec.classList.remove('panel-active');
+  });
+  const modePaneMap = {
+    knife: 'knife-tool-sec',
+    line: 'line-tool-sec',
+    paint: 'sec-uv',
+    face: 'sec-face-op',
+  };
+  const targetId = modePaneMap[m];
+  if (!targetId) return;
+  const sec = document.getElementById(targetId);
+  if (!sec) return;
+  sec.classList.remove('collapsed');
+  sec.classList.add('panel-active');
+  sec.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+document.querySelectorAll('#topbar [data-mode]').forEach(btn => {
   btn.addEventListener('click', () => setMode(btn.dataset.mode));
 });
 
@@ -3192,6 +3285,35 @@ function fillSelectedEdges() {
 
 document.getElementById('btn-fill-face').addEventListener('click', fillSelectedEdges);
 
+function smoothSelectedGeometry() {
+  const part = getActivePart();
+  if (!part || part.isRefImage) {
+    setStatus('Select a 3D object or faces to smooth.');
+    return;
+  }
+  commitTransformIfDirty();
+  let selSet = null;
+  if (state.mode === 'face') selSet = state.selectedFaces;
+  else if (state.mode === 'edge') selSet = state.selectedEdges;
+  else if (state.mode === 'vertex') selSet = state.selectedVerts;
+
+  pushUndo();
+  const res = smoothPartSelection(part, state.mode, selSet, 0.3);
+  if (!res.ok) {
+    state.undoStack.pop();
+    setStatus('Nothing to smooth.');
+    return;
+  }
+  foamState.patternDirty = true;
+  rebuildScene();
+  const scope = (state.mode === 'object' || !selSet || selSet.size === 0)
+    ? `"${part.name}"`
+    : `${selSet.size} selected ${state.mode}(s)`;
+  setStatus(`Smoothed ${scope} (${res.count} verts) — tap Smooth again for more.`);
+}
+
+document.getElementById('btn-smooth').addEventListener('click', smoothSelectedGeometry);
+
 function updateOrthoFrustum() {
   const wrap = document.getElementById('viewport-wrap');
   const w = Math.max(wrap.clientWidth, 1);
@@ -3235,7 +3357,9 @@ function setProjection(mode, silent = false) {
 
   const btn = document.getElementById('btn-proj-toggle');
   if (btn) {
-    btn.textContent = mode === 'ortho' ? '→ Persp' : '→ Ortho';
+    btn.innerHTML = mode === 'ortho'
+      ? '<span>→ Persp</span> <span class="kbd">5</span>'
+      : '<span>→ Ortho</span> <span class="kbd">5</span>';
     btn.title = mode === 'ortho'
       ? 'Switch to Perspective projection (5) — standard 3D view'
       : 'Switch to Orthographic projection (5) — parallax-free 1:1 view';
@@ -3275,7 +3399,7 @@ function setCameraView(view) {
   controls.update();
 }
 
-document.querySelectorAll('#camera-controls .tool-btn[data-cam]').forEach(btn => {
+document.querySelectorAll('#camera-controls [data-cam]').forEach(btn => {
   btn.addEventListener('click', () => setCameraView(btn.dataset.cam));
 });
 
@@ -3761,8 +3885,301 @@ function paintStrokeAt(part, uv, prevUV) {
   foamState.patternDirty = true;
 }
 
+// ---------- Box Select & Select All / None ----------
+const boxSelectRectEl = document.getElementById('box-select-rect');
+
+function setBoxSelectActive(active) {
+  state.boxSelectActive = !!active;
+  canvas.classList.toggle('box-select-cursor', state.boxSelectActive);
+  const btn = document.getElementById('btn-box-select');
+  if (btn) btn.classList.toggle('active', state.boxSelectActive);
+  const menuBtn = document.getElementById('btn-select-menu');
+  if (menuBtn) menuBtn.classList.toggle('active', state.boxSelectActive);
+  if (!state.boxSelectActive) {
+    state.boxDrag = null;
+    if (boxSelectRectEl) boxSelectRectEl.hidden = true;
+    controls.enabled = true;
+  } else {
+    setStatus('Box Select active — Drag Left→Right (touching/inside) or Right→Left (fully inside). Shift+Drag adds. Esc/S to cancel.');
+  }
+}
+
+function projectPartVerticesToScreen(part, rect) {
+  const verts = part.verts || [];
+  const out = new Array(verts.length);
+  const tmp = new THREE.Vector3();
+  for (let i = 0; i < verts.length; i++) {
+    const v = verts[i];
+    tmp.set(v[0], v[1], v[2]).project(camera);
+    out[i] = {
+      x: (tmp.x * 0.5 + 0.5) * rect.width,
+      y: (-tmp.y * 0.5 + 0.5) * rect.height,
+      inFront: tmp.z >= -1 && tmp.z <= 1
+    };
+  }
+  return out;
+}
+
+function ptInBox2D(p, x0, y0, x1, y1) {
+  return p && p.inFront && p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1;
+}
+
+function segIntersectsBox2D(a, b, x0, y0, x1, y1) {
+  if (!a || !b || (!a.inFront && !b.inFront)) return false;
+  if (ptInBox2D(a, x0, y0, x1, y1) || ptInBox2D(b, x0, y0, x1, y1)) return true;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  let t0 = 0, t1 = 1;
+  const checks = [
+    [-dx, a.x - x0],
+    [dx, x1 - a.x],
+    [-dy, a.y - y0],
+    [dy, y1 - a.y]
+  ];
+  for (const [p, q] of checks) {
+    if (Math.abs(p) < 1e-9) {
+      if (q < 0) return false;
+    } else {
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) return false;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return false;
+        if (r < t1) t1 = r;
+      }
+    }
+  }
+  return t0 <= t1;
+}
+
+function ptInPoly2D(px, py, pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const xi = pts[i].x, yi = pts[i].y;
+    const xj = pts[j].x, yj = pts[j].y;
+    const intersect = ((yi > py) !== (yj > py)) &&
+      (px < (xj - xi) * (py - yi) / ((yj - yi) || 1e-9) + xi);
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function polyIntersectsBox2D(pts, x0, y0, x1, y1) {
+  if (!pts || pts.length === 0) return false;
+  for (const p of pts) {
+    if (ptInBox2D(p, x0, y0, x1, y1)) return true;
+  }
+  for (let i = 0; i < pts.length; i++) {
+    if (segIntersectsBox2D(pts[i], pts[(i + 1) % pts.length], x0, y0, x1, y1)) return true;
+  }
+  const corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+  for (const [cx, cy] of corners) {
+    if (ptInPoly2D(cx, cy, pts)) return true;
+  }
+  return false;
+}
+
+function getAllPartEdgeKeys(part) {
+  const keys = new Set();
+  for (const f of part.faces) {
+    for (let i = 0; i < f.length; i++) {
+      const a = f[i], b = f[(i + 1) % f.length];
+      keys.add(a < b ? `${a}-${b}` : `${b}-${a}`);
+    }
+  }
+  if (part.looseEdges) {
+    for (const [a, b] of part.looseEdges) {
+      keys.add(a < b ? `${a}-${b}` : `${b}-${a}`);
+    }
+  }
+  return keys;
+}
+
+function applyBoxSelect(drag) {
+  const rect = canvas.getBoundingClientRect();
+  const x0 = Math.min(drag.startX, drag.curX) - rect.left;
+  const x1 = Math.max(drag.startX, drag.curX) - rect.left;
+  const y0 = Math.min(drag.startY, drag.curY) - rect.top;
+  const y1 = Math.max(drag.startY, drag.curY) - rect.top;
+  // Left-to-Right = crossing (touching or inside); Right-to-Left = enclosed (entirely inside)
+  const crossing = drag.curX >= drag.startX;
+  const additive = drag.shift;
+
+  commitTransformIfDirty();
+  const active = getActivePart();
+
+  if (state.mode === 'vertex') {
+    if (!active || active.isRefImage) return;
+    const pts = projectPartVerticesToScreen(active, rect);
+    if (!additive) {
+      state.selectedVerts.clear();
+      state.alignVertPicks = state.alignVertPicks.filter(pk => pk.partId !== active.id);
+    }
+    for (let vi = 0; vi < pts.length; vi++) {
+      if (ptInBox2D(pts[vi], x0, y0, x1, y1)) {
+        state.selectedVerts.add(vi);
+        if (!state.alignVertPicks.some(pk => pk.partId === active.id && pk.vertIdx === vi)) {
+          state.alignVertPicks.push({ partId: active.id, vertIdx: vi });
+        }
+      }
+    }
+    rebuildScene();
+    rebuildUI();
+    setStatus(`Box Select (${crossing ? 'Crossing' : 'Enclosed'}): ${state.selectedVerts.size} vertex(es) selected.`);
+    return;
+  }
+
+  if (state.mode === 'edge') {
+    if (!active || active.isRefImage) return;
+    const pts = projectPartVerticesToScreen(active, rect);
+    const allEdges = getAllPartEdgeKeys(active);
+    if (!additive) state.selectedEdges.clear();
+    for (const key of allEdges) {
+      const [aStr, bStr] = key.split('-');
+      const a = pts[parseInt(aStr, 10)];
+      const b = pts[parseInt(bStr, 10)];
+      const hit = crossing
+        ? segIntersectsBox2D(a, b, x0, y0, x1, y1)
+        : (ptInBox2D(a, x0, y0, x1, y1) && ptInBox2D(b, x0, y0, x1, y1));
+      if (hit) state.selectedEdges.add(key);
+    }
+    rebuildScene();
+    rebuildUI();
+    setStatus(`Box Select (${crossing ? 'Crossing' : 'Enclosed'}): ${state.selectedEdges.size} edge(s) selected.`);
+    return;
+  }
+
+  if (state.mode === 'face') {
+    if (!active || active.isRefImage) return;
+    const pts = projectPartVerticesToScreen(active, rect);
+    if (!additive) state.selectedFaces.clear();
+    for (let fi = 0; fi < active.faces.length; fi++) {
+      const f = active.faces[fi];
+      const fPts = f.map(vi => pts[vi]);
+      const hit = crossing
+        ? polyIntersectsBox2D(fPts, x0, y0, x1, y1)
+        : (fPts.length > 0 && fPts.every(p => ptInBox2D(p, x0, y0, x1, y1)));
+      if (hit) state.selectedFaces.add(fi);
+    }
+    rebuildScene();
+    rebuildUI();
+    setStatus(`Box Select (${crossing ? 'Crossing' : 'Enclosed'}): ${state.selectedFaces.size} face(s) selected.`);
+    return;
+  }
+
+  // Object mode (or fallback)
+  if (!additive) state.selectedPartIds.clear();
+  for (const part of state.parts) {
+    if (part.isRefImage || part.visible === false || !part.verts || part.verts.length === 0) continue;
+    const pts = projectPartVerticesToScreen(part, rect);
+    let hit = false;
+    if (crossing) {
+      for (const p of pts) {
+        if (ptInBox2D(p, x0, y0, x1, y1)) { hit = true; break; }
+      }
+      if (!hit) {
+        for (const f of part.faces) {
+          const fPts = f.map(vi => pts[vi]);
+          if (polyIntersectsBox2D(fPts, x0, y0, x1, y1)) { hit = true; break; }
+        }
+      }
+    } else {
+      hit = pts.every(p => ptInBox2D(p, x0, y0, x1, y1));
+    }
+    if (hit) state.selectedPartIds.add(part.id);
+  }
+  if (state.selectedPartIds.size > 0 && (!state.activePartId || !state.selectedPartIds.has(state.activePartId))) {
+    state.activePartId = [...state.selectedPartIds][0];
+  }
+  rebuildScene();
+  rebuildUI();
+  setStatus(`Box Select (${crossing ? 'Crossing' : 'Enclosed'}): ${state.selectedPartIds.size} object(s) selected.`);
+}
+
+function selectAllInCurrentMode() {
+  commitTransformIfDirty();
+  const active = getActivePart();
+  if (state.mode === 'vertex') {
+    if (!active || active.isRefImage) return;
+    state.selectedVerts.clear();
+    state.alignVertPicks = state.alignVertPicks.filter(pk => pk.partId !== active.id);
+    for (let vi = 0; vi < active.verts.length; vi++) {
+      state.selectedVerts.add(vi);
+      state.alignVertPicks.push({ partId: active.id, vertIdx: vi });
+    }
+    rebuildScene();
+    rebuildUI();
+    setStatus(`Selected all ${state.selectedVerts.size} vertices on ${active.name}.`);
+  } else if (state.mode === 'edge') {
+    if (!active || active.isRefImage) return;
+    state.selectedEdges = getAllPartEdgeKeys(active);
+    rebuildScene();
+    rebuildUI();
+    setStatus(`Selected all ${state.selectedEdges.size} edges on ${active.name}.`);
+  } else if (state.mode === 'face') {
+    if (!active || active.isRefImage) return;
+    state.selectedFaces.clear();
+    for (let fi = 0; fi < active.faces.length; fi++) state.selectedFaces.add(fi);
+    rebuildScene();
+    rebuildUI();
+    setStatus(`Selected all ${state.selectedFaces.size} faces on ${active.name}.`);
+  } else {
+    state.selectedPartIds.clear();
+    for (const p of state.parts) {
+      if (!p.isRefImage && p.visible !== false) state.selectedPartIds.add(p.id);
+    }
+    if (state.selectedPartIds.size > 0 && (!state.activePartId || !state.selectedPartIds.has(state.activePartId))) {
+      state.activePartId = [...state.selectedPartIds][0];
+    }
+    rebuildScene();
+    rebuildUI();
+    setStatus(`Selected all ${state.selectedPartIds.size} objects.`);
+  }
+}
+
+function selectNoneInCurrentMode() {
+  commitTransformIfDirty();
+  state.selectedFaces.clear();
+  state.selectedEdges.clear();
+  state.selectedVerts.clear();
+  state.alignVertPicks = [];
+  if (state.mode === 'object') {
+    state.selectedPartIds.clear();
+  }
+  rebuildScene();
+  rebuildUI();
+  setStatus('Selection cleared.');
+}
+
+document.getElementById('btn-box-select')?.addEventListener('click', () => {
+  setBoxSelectActive(!state.boxSelectActive);
+});
+document.getElementById('btn-select-all')?.addEventListener('click', selectAllInCurrentMode);
+document.getElementById('btn-select-none')?.addEventListener('click', selectNoneInCurrentMode);
+
 canvas.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
+  if (state.boxSelectActive) {
+    state.boxDrag = {
+      startX: e.clientX,
+      startY: e.clientY,
+      curX: e.clientX,
+      curY: e.clientY,
+      shift: e.shiftKey
+    };
+    controls.enabled = false;
+    if (boxSelectRectEl) {
+      const rect = canvas.getBoundingClientRect();
+      boxSelectRectEl.hidden = false;
+      boxSelectRectEl.style.left = `${e.clientX - rect.left}px`;
+      boxSelectRectEl.style.top = `${e.clientY - rect.top}px`;
+      boxSelectRectEl.style.width = '0px';
+      boxSelectRectEl.style.height = '0px';
+      boxSelectRectEl.className = 'crossing';
+    }
+    return;
+  }
   if (state.mode === 'paint') {
     const hit = raycastPaintHit(e);
     if (hit) {
@@ -3778,6 +4195,24 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 
 canvas.addEventListener('pointermove', (e) => {
+  if (state.boxDrag) {
+    state.boxDrag.curX = e.clientX;
+    state.boxDrag.curY = e.clientY;
+    if (boxSelectRectEl) {
+      const rect = canvas.getBoundingClientRect();
+      const x0 = Math.min(state.boxDrag.startX, state.boxDrag.curX) - rect.left;
+      const y0 = Math.min(state.boxDrag.startY, state.boxDrag.curY) - rect.top;
+      const w = Math.abs(state.boxDrag.curX - state.boxDrag.startX);
+      const h = Math.abs(state.boxDrag.curY - state.boxDrag.startY);
+      boxSelectRectEl.style.left = `${x0}px`;
+      boxSelectRectEl.style.top = `${y0}px`;
+      boxSelectRectEl.style.width = `${w}px`;
+      boxSelectRectEl.style.height = `${h}px`;
+      const crossing = state.boxDrag.curX >= state.boxDrag.startX;
+      boxSelectRectEl.className = crossing ? 'crossing' : 'enclosed';
+    }
+    return;
+  }
   if (state.isPainting && state.mode === 'paint') {
     const hit = raycastPaintHit(e);
     if (hit) {
@@ -3825,6 +4260,19 @@ canvas.addEventListener('pointermove', (e) => {
 });
 
 canvas.addEventListener('pointerup', (e) => {
+  if (state.boxDrag) {
+    const drag = state.boxDrag;
+    drag.curX = e.clientX;
+    drag.curY = e.clientY;
+    state.boxDrag = null;
+    if (boxSelectRectEl) boxSelectRectEl.hidden = true;
+    controls.enabled = true;
+    if (Math.hypot(drag.curX - drag.startX, drag.curY - drag.startY) > 4) {
+      applyBoxSelect(drag);
+    }
+    setBoxSelectActive(false);
+    return;
+  }
   if (state.isPainting) {
     state.isPainting = false;
     state.lastPaintUV = null;
@@ -4095,24 +4543,118 @@ function deleteCurrentSelection() {
 document.getElementById('btn-delete-sel').addEventListener('click', deleteCurrentSelection);
 
 // ---------- Keyboard Shortcuts ----------
+let _tabChordActive = false;
+let _tabChordTimer = null;
+
+function clearTabChord() {
+  _tabChordActive = false;
+  if (_tabChordTimer) { clearTimeout(_tabChordTimer); _tabChordTimer = null; }
+}
+
+function focusTransformControl(numId, label) {
+  const sec = document.getElementById('sec-transform');
+  if (sec) {
+    sec.classList.remove('collapsed');
+    sec.classList.add('panel-active');
+    sec.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+  const inp = document.getElementById(numId);
+  if (inp) {
+    inp.focus();
+    inp.select();
+    setStatus(`${label} — type a value or use arrow keys (Enter to apply, Esc to cancel).`);
+  }
+}
+
+function openHotkeysModal() {
+  const modal = document.getElementById('hotkeys-modal');
+  if (modal) modal.style.display = 'flex';
+}
+function closeHotkeysModal() {
+  const modal = document.getElementById('hotkeys-modal');
+  if (modal) modal.style.display = 'none';
+}
+document.getElementById('btn-hotkeys-modal')?.addEventListener('click', openHotkeysModal);
+document.getElementById('hotkeys-close')?.addEventListener('click', closeHotkeysModal);
+document.getElementById('hotkeys-modal')?.addEventListener('click', (e) => {
+  if (e.target.id === 'hotkeys-modal') closeHotkeysModal();
+});
+
+window.addEventListener('keyup', (e) => {
+  if (e.key === 'Tab') {
+    // Allow brief tap-then-key window (1.2s) in addition to hold-Tab+key
+    if (_tabChordTimer) clearTimeout(_tabChordTimer);
+    _tabChordTimer = setTimeout(clearTabChord, 1200);
+  }
+});
+
 window.addEventListener('keydown', (e) => {
-  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
-  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
+  const keyLow = e.key.toLowerCase();
+  const hotkeysModal = document.getElementById('hotkeys-modal');
+  if (hotkeysModal && hotkeysModal.style.display !== 'none') {
+    if (e.key === 'Escape') { e.preventDefault(); closeHotkeysModal(); }
+    return;
+  }
+
+  // Transform shortcuts work even when a transform input is already focused
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && keyLow === 'z') { e.preventDefault(); undo(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && keyLow === 'y') { e.preventDefault(); redo(); return; }
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+    if (keyLow === 'x') { e.preventDefault(); focusTransformControl('num-tx', 'Move X'); return; }
+    if (keyLow === 'y') { e.preventDefault(); focusTransformControl('num-ty', 'Move Y'); return; }
+    if (keyLow === 'z') { e.preventDefault(); focusTransformControl('num-tz', 'Move Z'); return; }
+  }
+
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') {
+    if (e.key === 'Escape') {
+      e.target.blur();
+      if (state.xfBasePart) { e.preventDefault(); cancelTransform(false); }
+    } else if (e.key === 'Enter' && e.target.closest('#sec-transform') && state.xfBasePart) {
+      e.preventDefault();
+      e.target.blur();
+      commitTransformIfDirty();
+      setStatus('Transform applied.');
+    }
+    return;
+  }
+
+  // Tab chord for Scale (Tab+A, Tab+X, Tab+Y, Tab+Z)
+  if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault();
+    _tabChordActive = true;
+    if (_tabChordTimer) clearTimeout(_tabChordTimer);
+    _tabChordTimer = setTimeout(clearTabChord, 1500);
+    setStatus('Scale shortcut: press A (All), X, Y, or Z…');
+    return;
+  }
+  if (_tabChordActive) {
+    if (keyLow === 'a') { e.preventDefault(); clearTabChord(); focusTransformControl('num-sa', 'Scale All'); return; }
+    if (keyLow === 'x') { e.preventDefault(); clearTabChord(); focusTransformControl('num-sx', 'Scale X'); return; }
+    if (keyLow === 'y') { e.preventDefault(); clearTabChord(); focusTransformControl('num-sy', 'Scale Y'); return; }
+    if (keyLow === 'z') { e.preventDefault(); clearTabChord(); focusTransformControl('num-sz', 'Scale Z'); return; }
+    clearTabChord();
+  }
+
+  if (e.key === '?') { e.preventDefault(); openHotkeysModal(); }
   else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteCurrentSelection(); }
   else if (e.key === '1') setMode('object');
   else if (e.key === '2') setMode('face');
   else if (e.key === '3') setMode('edge');
   else if (e.key === '4') setMode('vertex');
   else if (e.key === '5') setProjection(state.projection === 'persp' ? 'ortho' : 'persp');
-  else if (e.key.toLowerCase() === 'k') setMode('knife');
-  else if (e.key.toLowerCase() === 'l') setMode('line');
-  else if (e.key.toLowerCase() === 'p') setMode('paint');
-  else if (e.key.toLowerCase() === 'm') setMode('measure');
-  else if (e.key.toLowerCase() === 'n') alignPerpendicularToFace();
-  else if (e.key.toLowerCase() === 'v') toggleSolidView();
-  else if (e.key.toLowerCase() === 'x') toggleXrayView();
-  else if (e.key.toLowerCase() === 'f') fillSelectedEdges();
+  else if (e.key === '7') setCameraView('top');
+  else if (e.key === '8') setCameraView('front');
+  else if (e.key === '9') setCameraView('right');
+  else if (e.key === '0') setCameraView('persp');
+  else if (keyLow === 'k') setMode('knife');
+  else if (keyLow === 'l') setMode('line');
+  else if (keyLow === 'p') setMode('paint');
+  else if (keyLow === 'm') setMode('measure');
+  else if (keyLow === 'n') alignPerpendicularToFace();
+  else if (keyLow === 'v') toggleSolidView();
+  else if (keyLow === 'x') toggleXrayView();
+  else if (keyLow === 'f') fillSelectedEdges();
+  else if (keyLow === 's' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); setBoxSelectActive(!state.boxSelectActive); }
   else if (e.key === 'Enter') {
     if (state.mode === 'knife' && state.knifePoints.length >= 1) { e.preventDefault(); applyKnifeCut(); }
     else if (state.mode === 'line' && state.linePoints.length >= 1) { e.preventDefault(); closeLineShape(); }
@@ -4122,7 +4664,8 @@ window.addEventListener('keydown', (e) => {
     else if (state.xfBasePart) { e.preventDefault(); commitTransformIfDirty(); setStatus('Transform applied.'); }
   }
   else if (e.key === 'Escape') {
-    if (state.refCalib) { e.preventDefault(); cancelRefCalib(false); }
+    if (state.boxSelectActive) { e.preventDefault(); setBoxSelectActive(false); setStatus('Box Select cancelled.'); }
+    else if (state.refCalib) { e.preventDefault(); cancelRefCalib(false); }
     else if (state.mode === 'measure' && state.measurePoints.length > 0) { e.preventDefault(); clearMeasure(); }
     else if (state.mode === 'knife' && state.knifePoints.length > 0) { e.preventDefault(); cancelKnife(false); }
     else if (state.mode === 'line' && state.linePoints.length > 0) { e.preventDefault(); state.linePoints = []; rebuildScene(); setStatus('Line tool cleared.'); }
@@ -4719,34 +5262,36 @@ function importSTLBuffer(arrayBuffer, filename = 'model.stl') {
   setStatus(`Imported "${filename}" (${imported[0].verts.length} verts, ${imported[0].faces.length} tris${scaleNote}).`);
 }
 
-// File dropdown menu
-const btnFileMenu = document.getElementById('btn-file-menu');
-const fileDropdown = document.getElementById('file-dropdown');
-function closeFileMenu() {
-  if (fileDropdown) fileDropdown.hidden = true;
-  btnFileMenu?.classList.remove('active');
+// Topbar dropdown menus (File, Tools, Edit, Snap, View, Docs)
+// Stay open until their own trigger button is clicked again.
+function closeAllMenus() {
+  document.querySelectorAll('#topbar .dropdown-menu').forEach(menu => { menu.hidden = true; });
+  document.querySelectorAll('#topbar .menu-trigger').forEach(btn => {
+    if (btn.id === 'btn-tools-menu' && ['knife', 'line', 'paint', 'measure'].includes(state.mode)) return;
+    btn.classList.remove('active');
+  });
 }
-btnFileMenu?.addEventListener('click', (e) => {
-  e.stopPropagation();
-  if (!fileDropdown) return;
-  const opening = fileDropdown.hidden;
-  if (opening) {
-    const rect = btnFileMenu.getBoundingClientRect();
-    fileDropdown.style.left = `${rect.left}px`;
-    fileDropdown.style.top = `${rect.bottom + 4}px`;
-    fileDropdown.hidden = false;
-    btnFileMenu.classList.add('active');
-  } else {
-    closeFileMenu();
-  }
-});
-document.addEventListener('click', (e) => {
-  if (fileDropdown && !fileDropdown.hidden && !e.target.closest('#file-controls')) {
-    closeFileMenu();
-  }
-});
-window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') closeFileMenu();
+function closeFileMenu() {}
+
+document.querySelectorAll('#topbar .menu-trigger').forEach(trigger => {
+  trigger.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const menuId = trigger.dataset.menu;
+    const menu = menuId ? document.getElementById(menuId) : null;
+    if (!menu) return;
+    if (menu.hidden) {
+      const rect = trigger.getBoundingClientRect();
+      menu.style.left = `${Math.min(rect.left, window.innerWidth - 220)}px`;
+      menu.style.top = `${rect.bottom + 4}px`;
+      menu.hidden = false;
+      trigger.classList.add('active');
+    } else {
+      menu.hidden = true;
+      if (!(trigger.id === 'btn-tools-menu' && ['knife', 'line', 'paint', 'measure'].includes(state.mode))) {
+        trigger.classList.remove('active');
+      }
+    }
+  });
 });
 
 document.getElementById('btn-file-save')?.addEventListener('click', () => { closeFileMenu(); saveProjectFile(); });
@@ -5476,6 +6021,268 @@ document.getElementById('airfoils-new')?.addEventListener('click', () => openAir
 
 // Populate custom airfoils on startup
 refreshAirfoilDropdowns();
+
+// ---------- Primitives Management (Default + Custom) ----------
+const CUSTOM_PRIMITIVES_KEY = 'foamcad-custom-primitives';
+const PRIMITIVES_SEEDED_KEY = 'foamcad-primitives-v2-seeded';
+
+const DEFAULT_PRIMITIVES = [
+  { id: 'builtin_box', builtin: 'box', name: 'Box', icon: '▭', display: true, title: 'Add Box' },
+  { id: 'builtin_cylinder', builtin: 'cylinder', name: 'Cylinder', icon: '⬭', display: true, title: 'Add Cylinder' },
+  { id: 'builtin_wedge', builtin: 'wedge', name: 'Wedge', icon: '◣', display: true, title: 'Add Wedge' },
+  { id: 'builtin_cone', builtin: 'cone', name: 'Nose Cone', icon: '▲', display: true, title: 'Add Nose Cone' },
+  { id: 'builtin_fuselage', builtin: 'fuselage', name: 'Fuselage', icon: '✈', display: true, title: 'Add Fuselage' },
+  { id: 'builtin_wing', builtin: 'wing', name: 'Wing', icon: '▱', display: true, title: 'Add Wing' },
+  { id: 'builtin_p47', builtin: 'p47', name: 'P-47', icon: '✈', display: true, title: 'Add 900mm foamboard-ready P-47 Thunderbolt (9 parts)' }
+];
+
+function loadCustomPrimitives() {
+  try {
+    const raw = localStorage.getItem(CUSTOM_PRIMITIVES_KEY);
+    const seeded = localStorage.getItem(PRIMITIVES_SEEDED_KEY);
+    let list = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(list)) list = [];
+    if (!seeded) {
+      const existingIds = new Set(list.map(p => p.id));
+      const defaultsToAdd = DEFAULT_PRIMITIVES.filter(d => !existingIds.has(d.id)).map(d => ({ ...d }));
+      list = [...defaultsToAdd, ...list];
+      localStorage.setItem(CUSTOM_PRIMITIVES_KEY, JSON.stringify(list));
+      localStorage.setItem(PRIMITIVES_SEEDED_KEY, '1');
+    }
+    return list;
+  } catch {
+    return DEFAULT_PRIMITIVES.map(d => ({ ...d }));
+  }
+}
+
+function saveCustomPrimitives(list) {
+  try {
+    localStorage.setItem(CUSTOM_PRIMITIVES_KEY, JSON.stringify(list));
+  } catch { /* ignore storage errors */ }
+}
+
+function serializePartsForPrimitive(parts) {
+  return parts.map(p => ({
+    name: p.name || 'Part',
+    verts: (p.verts || []).map(v => [+v[0], +v[1], +v[2]]),
+    faces: (p.faces || []).map(f => [...f]),
+    looseEdges: (p.looseEdges || []).map(e => [+e[0], +e[1]]),
+    color: p.color || null
+  }));
+}
+
+function addCustomPrimitive(pr) {
+  if (!pr || !Array.isArray(pr.parts) || !pr.parts.length) return;
+  commitTransformIfDirty();
+  pushUndo();
+  const added = [];
+  for (const sp of pr.parts) {
+    const part = {
+      id: genId(),
+      name: sp.name || pr.name,
+      verts: (sp.verts || []).map(v => [+v[0], +v[1], +v[2]]),
+      faces: (sp.faces || []).map(f => [...f]),
+      looseEdges: (sp.looseEdges || []).map(e => [+e[0], +e[1]]),
+      color: sp.color || nextColor(state.colorCounter++),
+      visible: true
+    };
+    state.parts.push(part);
+    added.push(part);
+  }
+  state.activePartId = added[0].id;
+  state.selectedPartIds = new Set(added.map(p => p.id));
+  state.selectedFaces.clear();
+  state.selectedEdges.clear();
+  state.selectedVerts.clear();
+  resetTransformSliders();
+  rebuildAll();
+  setStatus(`Added custom primitive "${pr.name}" (${added.length} part${added.length === 1 ? '' : 's'}).`);
+}
+
+function populateCustomPrimitiveButtons() {
+  const grid = document.getElementById('prim-btn-grid');
+  if (!grid) return;
+  grid.innerHTML = '';
+  for (const pr of loadCustomPrimitives()) {
+    if (pr.display === false) continue;
+    const btn = document.createElement('button');
+    btn.className = 'prim-btn';
+    const icon = pr.icon || '⬡';
+    btn.textContent = `${icon} ${pr.name}`;
+    btn.title = pr.title || `Add primitive "${pr.name}"`;
+    if (pr.builtin) {
+      btn.dataset.prim = pr.builtin;
+      btn.addEventListener('click', () => addPrimitive(pr.builtin));
+    } else {
+      btn.dataset.customPrim = '1';
+      btn.addEventListener('click', () => addCustomPrimitive(pr));
+    }
+    grid.appendChild(btn);
+  }
+}
+
+function renderPrimitivesModal() {
+  const listEl = document.getElementById('primitives-list');
+  if (!listEl) return;
+  const list = loadCustomPrimitives();
+  listEl.innerHTML = '';
+  if (!list.length) {
+    listEl.innerHTML = '<div class="stamps-empty">No primitives saved. Select an object and click "⬡ Save Prim" in Groups / Parts, or click "⬆ Load" below.</div>';
+    return;
+  }
+  for (const pr of list) {
+    const icon = pr.icon || '⬡';
+    const subText = pr.builtin
+      ? 'Default primitive'
+      : `${(pr.parts?.length || 0)} part(s) · ${(pr.parts || []).reduce((s, p) => s + (p.verts?.length || 0), 0)} verts · ${(pr.parts || []).reduce((s, p) => s + (p.faces?.length || 0), 0)} faces`;
+    const row = document.createElement('div');
+    row.className = 'stamp-row';
+    row.innerHTML = `
+      <div class="stamp-meta">
+        <div class="stamp-name">${icon} ${pr.name}</div>
+        <div class="stamp-sub">${subText}</div>
+      </div>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <label class="chk" style="font-size:11px;" title="Show in Add Primitive / Shape panel">
+          <input type="checkbox" data-disp="${pr.id}" ${pr.display !== false ? 'checked' : ''} /> Display
+        </label>
+        <button class="mini-btn danger" data-del="${pr.id}">Delete</button>
+      </div>
+    `;
+    row.querySelector('[data-disp]')?.addEventListener('change', (e) => {
+      const next = loadCustomPrimitives().map(x => x.id === pr.id ? { ...x, display: e.target.checked } : x);
+      saveCustomPrimitives(next);
+      populateCustomPrimitiveButtons();
+      setStatus(`${e.target.checked ? 'Showing' : 'Hid'} primitive "${pr.name}" in Add Primitive panel.`);
+    });
+    row.querySelector('[data-del]')?.addEventListener('click', () => {
+      const next = loadCustomPrimitives().filter(x => x.id !== pr.id);
+      saveCustomPrimitives(next);
+      populateCustomPrimitiveButtons();
+      renderPrimitivesModal();
+      setStatus(`Deleted primitive "${pr.name}".`);
+    });
+    listEl.appendChild(row);
+  }
+}
+
+document.getElementById('btn-save-primitive')?.addEventListener('click', async () => {
+  commitTransformIfDirty();
+  const sel = getSelectedParts().filter(p => !p.isRefImage);
+  const targets = sel.length ? sel : (getActivePart() && !getActivePart().isRefImage ? [getActivePart()] : []);
+  if (!targets.length) {
+    setStatus('Select a 3D object to save as a custom Primitive.');
+    return;
+  }
+  const defaultName = targets.length === 1 ? targets[0].name : `${targets[0].name} Group`;
+  const name = await showInputModal('Save as Custom Primitive:', defaultName);
+  if (!name || !name.trim()) return;
+  const prim = {
+    id: 'pr_' + Math.random().toString(36).slice(2, 8),
+    name: name.trim(),
+    display: true,
+    parts: serializePartsForPrimitive(targets)
+  };
+  const list = loadCustomPrimitives();
+  list.push(prim);
+  saveCustomPrimitives(list);
+  populateCustomPrimitiveButtons();
+  setStatus(`Saved custom primitive "${prim.name}" (${targets.length} part${targets.length === 1 ? '' : 's'}).`);
+});
+
+document.getElementById('btn-file-manage-primitives')?.addEventListener('click', () => {
+  closeFileMenu();
+  renderPrimitivesModal();
+  const modal = document.getElementById('primitives-modal');
+  if (modal) modal.style.display = 'flex';
+});
+
+document.getElementById('primitives-close')?.addEventListener('click', () => {
+  const modal = document.getElementById('primitives-modal');
+  if (modal) modal.style.display = 'none';
+});
+
+document.getElementById('primitives-load')?.addEventListener('click', () => {
+  const inp = document.getElementById('prim-load-input');
+  if (inp) { inp.value = ''; inp.click(); }
+});
+
+document.getElementById('prim-load-input')?.addEventListener('change', async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  const lower = file.name.toLowerCase();
+  const baseName = file.name.replace(/\.[^.]+$/, '') || 'Custom Primitive';
+  try {
+    let imported = [];
+    if (lower.endsWith('.obj')) {
+      const text = await file.text();
+      imported = importPartsFromOBJ(text, {
+        genIdFn: genId,
+        nextColorFn: nextColor,
+        colorStart: state.colorCounter
+      });
+    } else if (lower.endsWith('.stl')) {
+      const buf = await file.arrayBuffer();
+      imported = importPartsFromSTL(buf, {
+        name: baseName,
+        genIdFn: genId,
+        nextColorFn: nextColor,
+        colorStart: state.colorCounter
+      });
+    } else if (lower.endsWith('.smod') || lower.endsWith('.json')) {
+      const text = await file.text();
+      const loaded = deserializeProject(text);
+      imported = (loaded.parts || []).filter(p => !p.isRefImage);
+    } else {
+      setStatus(`Unsupported primitive file format: "${file.name}". Use .obj, .stl, or .smod.`);
+      return;
+    }
+
+    if (!imported.length) {
+      setStatus(`No valid 3D mesh found in "${file.name}".`);
+      return;
+    }
+
+    // Auto-scale meter-scale imports (< 10mm) up to ~150mm
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (const p of imported) {
+      for (const v of p.verts || []) {
+        if (v[0] < minX) minX = v[0]; if (v[0] > maxX) maxX = v[0];
+        if (v[1] < minY) minY = v[1]; if (v[1] > maxY) maxY = v[1];
+        if (v[2] < minZ) minZ = v[2]; if (v[2] > maxZ) maxZ = v[2];
+      }
+    }
+    const maxExtent = Math.max(maxX - minX, maxY - minY, maxZ - minZ);
+    if (maxExtent > 0 && maxExtent < 10) {
+      const s = 150 / maxExtent;
+      for (const p of imported) {
+        for (const v of p.verts || []) {
+          v[0] *= s; v[1] *= s; v[2] *= s;
+        }
+      }
+    }
+
+    const name = await showInputModal('Name for loaded Primitive:', baseName);
+    if (!name || !name.trim()) return;
+    const prim = {
+      id: 'pr_' + Math.random().toString(36).slice(2, 8),
+      name: name.trim(),
+      display: true,
+      parts: serializePartsForPrimitive(imported)
+    };
+    const list = loadCustomPrimitives();
+    list.push(prim);
+    saveCustomPrimitives(list);
+    populateCustomPrimitiveButtons();
+    renderPrimitivesModal();
+    setStatus(`Loaded custom primitive "${prim.name}" from "${file.name}".`);
+  } catch (err) {
+    setStatus(`Failed to load primitive "${file.name}": ${err.message || err}`);
+  }
+});
+
+// Populate custom primitives on startup
+populateCustomPrimitiveButtons();
 
 // Starter Aircraft & Fuselage Presets
 function addFoamParts(parts, ribIslands = [], label = 'Aircraft') {
