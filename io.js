@@ -11,7 +11,7 @@ function sanitizeName(name, fallback = 'Part') {
 export function exportPartsToSTL(parts) {
   const tris = [];
   for (const part of parts) {
-    if (!part || !part.verts || !part.faces) continue;
+    if (!part || part.refImage || !part.verts || !part.faces) continue;
     const verts = part.verts;
     for (const f of part.faces) {
       if (!f || f.length < 3) continue;
@@ -179,7 +179,7 @@ export function exportPartsToOBJ(parts) {
 
   for (let pi = 0; pi < parts.length; pi++) {
     const part = parts[pi];
-    if (!part || !part.verts || !part.faces) continue;
+    if (!part || part.refImage || !part.verts || !part.faces) continue;
 
     lines.push(`o ${sanitizeName(part.name, `Part_${pi + 1}`)}`);
 
@@ -447,6 +447,12 @@ export function serializeProject(state, { customStamps = [] } = {}) {
       uv: p.uv || null,
       wingConfig: p.wingConfig ? { ...p.wingConfig, stations: Array.isArray(p.wingConfig.stations) ? [...p.wingConfig.stations] : [] } : null,
       ribMeta: p.ribMeta ? { ...p.ribMeta } : null,
+      refImage: p.refImage ? {
+        orient: p.refImage.orient || 'side',
+        aspect: Number(p.refImage.aspect) || 1.5,
+        opacity: Number.isFinite(Number(p.refImage.opacity)) ? Number(p.refImage.opacity) : 0.55,
+        dataUrl: p.refImage.dataUrl || null
+      } : null,
       verts: p.verts.map(v => [v[0], v[1], v[2]]),
       faces: p.faces.map(f => [...f])
     })),
@@ -489,6 +495,12 @@ export function deserializeProject(jsonText) {
       frac: Number.isFinite(Number(p.ribMeta.frac)) ? Number(p.ribMeta.frac) : 0.5,
       side: Number.isFinite(Number(p.ribMeta.side)) ? Number(p.ribMeta.side) : 1,
       pairPartId: p.ribMeta.pairPartId || null
+    } : null,
+    refImage: p.refImage && typeof p.refImage === 'object' ? {
+      orient: p.refImage.orient || 'side',
+      aspect: Number(p.refImage.aspect) || 1.5,
+      opacity: Number.isFinite(Number(p.refImage.opacity)) ? Number(p.refImage.opacity) : 0.55,
+      dataUrl: p.refImage.dataUrl || null
     } : null,
     verts: Array.isArray(p.verts) ? p.verts.map(v => [Number(v[0]) || 0, Number(v[1]) || 0, Number(v[2]) || 0]) : [],
     faces: Array.isArray(p.faces) ? p.faces.map(f => f.map(Number)) : []

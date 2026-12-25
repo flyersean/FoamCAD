@@ -1795,6 +1795,7 @@ export function unwrapPartsToSheets(parts, options = {}) {
 
   const rawIslands = [];
   for (const part of parts) {
+    if (part.refImage) continue;
     const { planes: ribPlanes, hasLinked3DRibs } = getWingRibPlanes(part, parts, foamThickness);
     const partIslands = unwrapSinglePart(part, { creaseAngleDeg, foamThickness, ribPlanes });
     if (part.ribMeta) {

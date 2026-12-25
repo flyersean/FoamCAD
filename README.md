@@ -13,6 +13,7 @@ FoamCAD combines a precision slider-driven low-poly 3D modeler with an automatic
 - **3D Low-Poly Aircraft Modeling**
   - Object, Vertex, Edge, Face, Loop Cut, Bevel, Extrude, Mirror, and Measure tools.
   - Multi-object selection with shared-centroid Move and Scale transforms.
+  - **Reference Image Objects** for tracing 3-view blueprints: added directly to the sidebar **Objects** list (sidebar-only selection so they never block 3D picking), with full **Transform** sliders (Move, Scale, Rotate), **Inspector** controls (Name, Center, Opacity, 2-Pt Scale calibration), **Duplicate** for reusing a single 3-view image across Top/Side/Front views, and one-click visibility toggles.
   - Built-in Starter Presets (Trainer, Flying Wing, Warbird, etc.) and `.smod` / `.obj` / `.stl` import & export.
 - **Parametric Wing & Airfoil Builder**
   - Supports **Flat-Bottom / Clark-Y**, **Symmetrical**, **Armin / Folded**, and **KFm-2 / KFm-3 / KFm-4** stepped airfoils.

@@ -35,6 +35,9 @@ export function clonePart(p) {
     mirror: { ...p.mirror },
     seams: Array.isArray(p.seams) ? [...p.seams] : [],
     uv: p.uv ? JSON.parse(JSON.stringify(p.uv)) : null,
+    wingConfig: p.wingConfig ? JSON.parse(JSON.stringify(p.wingConfig)) : undefined,
+    ribMeta: p.ribMeta ? JSON.parse(JSON.stringify(p.ribMeta)) : undefined,
+    refImage: p.refImage ? { ...p.refImage } : undefined,
     verts: p.verts.map(v => [v[0], v[1], v[2]]),
     faces: p.faces.map(f => [...f])
   };
