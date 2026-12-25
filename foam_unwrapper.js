@@ -1223,16 +1223,27 @@ export function sliceWingRibsFromPart(part, foamThickness = 5) {
   }
   if (stations.length === 0) return [];
 
-  // Pre-triangulate faces
+  // Pre-triangulate faces symmetrically: quads/n-gons fan from face centroid
+  // so non-planar faces slice identically on mirrored (+Z/-Z) sides.
   const tris = [];
   for (const f of part.faces) {
     if (!f || f.length < 3) continue;
-    const v0 = part.verts[f[0]];
-    if (!v0) continue;
-    for (let i = 1; i < f.length - 1; i++) {
-      const v1 = part.verts[f[i]];
-      const v2 = part.verts[f[i + 1]];
-      if (v1 && v2) tris.push([v0, v1, v2]);
+    if (f.length === 3) {
+      const v0 = part.verts[f[0]], v1 = part.verts[f[1]], v2 = part.verts[f[2]];
+      if (v0 && v1 && v2) tris.push([v0, v1, v2]);
+    } else {
+      let cx = 0, cy = 0, cz = 0, cnt = 0;
+      for (const vi of f) {
+        const v = part.verts[vi];
+        if (v) { cx += v[0]; cy += v[1]; cz += v[2]; cnt++; }
+      }
+      if (cnt < 3) continue;
+      const center = [cx / cnt, cy / cnt, cz / cnt];
+      for (let i = 0; i < f.length; i++) {
+        const v1 = part.verts[f[i]];
+        const v2 = part.verts[f[(i + 1) % f.length]];
+        if (v1 && v2) tris.push([center, v1, v2]);
+      }
     }
   }
 

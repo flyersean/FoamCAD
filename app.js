@@ -37,7 +37,8 @@ import {
   splitSelectionToPart,
   booleanOp,
   fillFaceFromEdges,
-  smoothPartSelection
+  smoothPartSelection,
+  cleanupMeshForUnwrap
 } from './engine.js';
 import { initDevLog, devLog } from './devlog.js';
 import { PatternView2D } from './pattern2d.js';
@@ -3313,6 +3314,40 @@ function smoothSelectedGeometry() {
 }
 
 document.getElementById('btn-smooth').addEventListener('click', smoothSelectedGeometry);
+
+function cleanupActivePartForUnwrap() {
+  const part = getActivePart();
+  if (!part || part.isRefImage) {
+    setStatus('Select a 3D object to clean up for unwrap.');
+    return;
+  }
+  commitTransformIfDirty();
+  pushUndo();
+  const res = cleanupMeshForUnwrap(part);
+  if (!res.ok) {
+    state.undoStack.pop();
+    setStatus('Nothing to clean up.');
+    return;
+  }
+  state.selectedFaces.clear();
+  state.selectedEdges.clear();
+  state.selectedVerts.clear();
+  foamState.patternDirty = true;
+  rebuildScene();
+  const s = res.stats;
+  const parts = [];
+  if (s.weldedVerts) parts.push(`${s.weldedVerts} welded`);
+  if (s.removedFaces) parts.push(`${s.removedFaces} degenerate removed`);
+  if (s.flippedFaces) parts.push(`${s.flippedFaces} normals unified`);
+  if (s.mergedQuads) parts.push(`${s.mergedQuads} tris→quads`);
+  if (s.planarizedQuads) parts.push(`${s.planarizedQuads} quads planarized`);
+  if (s.symSnappedVerts) parts.push(`${s.symSnappedVerts} sym-snapped`);
+  setStatus(parts.length
+    ? `Cleaned "${part.name}" for unwrap: ${parts.join(', ')}.`
+    : `"${part.name}" is already clean for unwrap.`);
+}
+
+document.getElementById('btn-cleanup-unwrap')?.addEventListener('click', cleanupActivePartForUnwrap);
 
 function updateOrthoFrustum() {
   const wrap = document.getElementById('viewport-wrap');

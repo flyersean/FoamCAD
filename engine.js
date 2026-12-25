@@ -1943,3 +1943,385 @@ export function smoothPartSelection(part, mode, selIndices, factor = 0.3) {
   if (mirrorAxis >= 0) clampPartToMirrorSide(part);
   return { ok: true, count: targetVerts.size };
 }
+
+/**
+ * Clean up and optimize a mesh for clean foam unwrapping with minimal shape change:
+ *  1. Weld close/duplicate vertices
+ *  2. Remove degenerate/duplicate faces & orphan vertices
+ *  3. Unify face winding (consistent outward normals)
+ *  4. Merge coplanar/nearly-coplanar triangle pairs into quads
+ *  5. Gentle quad planarization (clamped max displacement)
+ *  6. Optional Z=0 symmetry snap for near-symmetric meshes
+ */
+export function cleanupMeshForUnwrap(part, opts = {}) {
+  if (!part || !Array.isArray(part.verts) || !Array.isArray(part.faces) || part.faces.length === 0) {
+    return { ok: false, reason: 'empty' };
+  }
+  const weldEps = Number.isFinite(opts.weldEps) ? opts.weldEps : 0.25;
+  const maxQuadAngleDeg = Number.isFinite(opts.maxQuadAngleDeg) ? opts.maxQuadAngleDeg : 18;
+  const planarizeIters = Number.isFinite(opts.planarizeIters) ? opts.planarizeIters : 4;
+  const maxPlanarizeMove = Number.isFinite(opts.maxPlanarizeMove) ? opts.maxPlanarizeMove : 0.5;
+  const snapSymmetry = opts.snapSymmetry !== false;
+  const symTol = Number.isFinite(opts.symTol) ? opts.symTol : 1.0;
+
+  const stats = {
+    weldedVerts: 0,
+    removedFaces: 0,
+    flippedFaces: 0,
+    mergedQuads: 0,
+    planarizedQuads: 0,
+    symSnappedVerts: 0
+  };
+
+  // --- 1. Weld close/duplicate vertices ---
+  const nOrigV = part.verts.length;
+  const vMap = new Array(nOrigV).fill(-1);
+  const newVerts = [];
+  const eps2 = weldEps * weldEps;
+  for (let i = 0; i < nOrigV; i++) {
+    const v = part.verts[i];
+    if (!v) continue;
+    let found = -1;
+    for (let j = 0; j < newVerts.length; j++) {
+      const u = newVerts[j];
+      const dx = v[0] - u[0], dy = v[1] - u[1], dz = v[2] - u[2];
+      if (dx * dx + dy * dy + dz * dz <= eps2) {
+        found = j;
+        break;
+      }
+    }
+    if (found >= 0) {
+      vMap[i] = found;
+      stats.weldedVerts++;
+    } else {
+      vMap[i] = newVerts.length;
+      newVerts.push([v[0], v[1], v[2]]);
+    }
+  }
+
+  // Remap faces and remove degenerate / duplicate faces
+  const faceArea = (f, verts) => {
+    const v0 = verts[f[0]];
+    if (!v0) return 0;
+    let area = 0;
+    for (let i = 1; i < f.length - 1; i++) {
+      const v1 = verts[f[i]], v2 = verts[f[i + 1]];
+      if (!v1 || !v2) continue;
+      const ax = v1[0] - v0[0], ay = v1[1] - v0[1], az = v1[2] - v0[2];
+      const bx = v2[0] - v0[0], by = v2[1] - v0[1], bz = v2[2] - v0[2];
+      const cx = ay * bz - az * by, cy = az * bx - ax * bz, cz = ax * by - ay * bx;
+      area += 0.5 * Math.hypot(cx, cy, cz);
+    }
+    return area;
+  };
+
+  let faces = [];
+  const seenFaceKeys = new Set();
+  for (const rawF of part.faces) {
+    if (!rawF || rawF.length < 3) { stats.removedFaces++; continue; }
+    const cleaned = [];
+    for (const vi of rawF) {
+      const m = vMap[vi];
+      if (m === undefined || m < 0) continue;
+      if (cleaned.length === 0 || cleaned[cleaned.length - 1] !== m) cleaned.push(m);
+    }
+    if (cleaned.length > 1 && cleaned[0] === cleaned[cleaned.length - 1]) cleaned.pop();
+    // Deduplicate any non-consecutive repeated vertices
+    const uniq = [];
+    const uSet = new Set();
+    for (const vi of cleaned) {
+      if (!uSet.has(vi)) { uSet.add(vi); uniq.push(vi); }
+    }
+    if (uniq.length < 3 || faceArea(uniq, newVerts) < 1e-4) {
+      stats.removedFaces++;
+      continue;
+    }
+    const key = [...uniq].sort((a, b) => a - b).join(',');
+    if (seenFaceKeys.has(key)) {
+      stats.removedFaces++;
+      continue;
+    }
+    seenFaceKeys.add(key);
+    faces.push(uniq);
+  }
+
+  // Remap loose edges if present
+  let looseEdges = Array.isArray(part.looseEdges)
+    ? part.looseEdges.map(([a, b]) => [vMap[a], vMap[b]]).filter(([a, b]) => a >= 0 && b >= 0 && a !== b)
+    : [];
+
+  // Compact orphan vertices
+  const usedV = new Map();
+  const compactVerts = [];
+  const remapIdx = (vi) => {
+    if (!usedV.has(vi)) {
+      usedV.set(vi, compactVerts.length);
+      compactVerts.push(newVerts[vi]);
+    }
+    return usedV.get(vi);
+  };
+  faces = faces.map(f => f.map(remapIdx));
+  looseEdges = looseEdges.map(([a, b]) => [remapIdx(a), remapIdx(b)]);
+
+  // --- 2. Unify face normals (consistent winding per connected component) ---
+  const edgeToFaces = new Map();
+  const addEdgeRef = (fi, a, b) => {
+    const key = a < b ? `${a}-${b}` : `${b}-${a}`;
+    if (!edgeToFaces.has(key)) edgeToFaces.set(key, []);
+    edgeToFaces.get(key).push({ fi, a, b });
+  };
+  faces.forEach((f, fi) => {
+    for (let i = 0; i < f.length; i++) addEdgeRef(fi, f[i], f[(i + 1) % f.length]);
+  });
+
+  const visited = new Uint8Array(faces.length);
+  const compCentroid = (comp) => {
+    let cx = 0, cy = 0, cz = 0, cnt = 0;
+    for (const fi of comp) {
+      for (const vi of faces[fi]) {
+        const v = compactVerts[vi];
+        cx += v[0]; cy += v[1]; cz += v[2]; cnt++;
+      }
+    }
+    return cnt > 0 ? [cx / cnt, cy / cnt, cz / cnt] : [0, 0, 0];
+  };
+  const faceNormalVec = (f) => {
+    let nx = 0, ny = 0, nz = 0;
+    for (let i = 0; i < f.length; i++) {
+      const a = compactVerts[f[i]], b = compactVerts[f[(i + 1) % f.length]];
+      nx += (a[1] - b[1]) * (a[2] + b[2]);
+      ny += (a[2] - b[2]) * (a[0] + b[0]);
+      nz += (a[0] - b[0]) * (a[1] + b[1]);
+    }
+    const len = Math.hypot(nx, ny, nz) || 1;
+    return [nx / len, ny / len, nz / len];
+  };
+
+  for (let start = 0; start < faces.length; start++) {
+    if (visited[start]) continue;
+    const comp = [];
+    const queue = [start];
+    visited[start] = 1;
+    while (queue.length > 0) {
+      const fi = queue.shift();
+      comp.push(fi);
+      const f = faces[fi];
+      for (let i = 0; i < f.length; i++) {
+        const a = f[i], b = f[(i + 1) % f.length];
+        const key = a < b ? `${a}-${b}` : `${b}-${a}`;
+        const refs = edgeToFaces.get(key) || [];
+        if (refs.length !== 2) continue;
+        const other = refs[0].fi === fi ? refs[1] : refs[0];
+        if (visited[other.fi]) continue;
+        // Adjacent faces with consistent winding traverse the shared edge in OPPOSITE directions
+        if (other.a === a && other.b === b) {
+          faces[other.fi].reverse();
+          stats.flippedFaces++;
+          // Update stored edge directions for flipped face
+          const of = faces[other.fi];
+          for (let k = 0; k < of.length; k++) {
+            const oa = of[k], ob = of[(k + 1) % of.length];
+            const ok = oa < ob ? `${oa}-${ob}` : `${ob}-${oa}`;
+            const orefs = edgeToFaces.get(ok) || [];
+            for (const r of orefs) {
+              if (r.fi === other.fi) { r.a = oa; r.b = ob; }
+            }
+          }
+        }
+        visited[other.fi] = 1;
+        queue.push(other.fi);
+      }
+    }
+    // Check outward orientation via signed volume / centroid dot product
+    const c = compCentroid(comp);
+    let score = 0;
+    for (const fi of comp) {
+      const f = faces[fi];
+      const n = faceNormalVec(f);
+      const v0 = compactVerts[f[0]];
+      const dx = v0[0] - c[0], dy = v0[1] - c[1], dz = v0[2] - c[2];
+      score += (dx * n[0] + dy * n[1] + dz * n[2]) * faceArea(f, compactVerts);
+    }
+    if (score < 0) {
+      for (const fi of comp) {
+        faces[fi].reverse();
+        stats.flippedFaces++;
+      }
+    }
+  }
+
+  // --- 3. Merge coplanar / nearly-coplanar triangle pairs into quads ---
+  const cosThresh = Math.cos((maxQuadAngleDeg * Math.PI) / 180);
+  const triEdgeMap = new Map();
+  faces.forEach((f, fi) => {
+    if (f.length !== 3) return;
+    for (let i = 0; i < 3; i++) {
+      const a = f[i], b = f[(i + 1) % 3];
+      const key = a < b ? `${a}-${b}` : `${b}-${a}`;
+      if (!triEdgeMap.has(key)) triEdgeMap.set(key, []);
+      triEdgeMap.get(key).push(fi);
+    }
+  });
+
+  const candidates = [];
+  for (const [key, list] of triEdgeMap) {
+    if (list.length !== 2) continue;
+    const [f1i, f2i] = list;
+    const f1 = faces[f1i], f2 = faces[f2i];
+    const n1 = faceNormalVec(f1), n2 = faceNormalVec(f2);
+    const dot = n1[0] * n2[0] + n1[1] * n2[1] + n1[2] * n2[2];
+    if (dot < cosThresh) continue;
+
+    // Build combined quad in consistent winding order
+    const [ea, eb] = key.split('-').map(Number);
+    const opp1 = f1.find(v => v !== ea && v !== eb);
+    const opp2 = f2.find(v => v !== ea && v !== eb);
+    if (opp1 === undefined || opp2 === undefined || opp1 === opp2) continue;
+    // Find order of (ea, eb) in f1
+    const iA = f1.indexOf(ea);
+    const nextIsB = f1[(iA + 1) % 3] === eb;
+    const quad = nextIsB ? [ea, opp2, eb, opp1] : [eb, opp2, ea, opp1];
+
+    // Check convexity of quad in its average normal plane
+    const avgN = [n1[0] + n2[0], n1[1] + n2[1], n1[2] + n2[2]];
+    let convex = true;
+    for (let k = 0; k < 4; k++) {
+      const p0 = compactVerts[quad[k]];
+      const p1 = compactVerts[quad[(k + 1) % 4]];
+      const p2 = compactVerts[quad[(k + 2) % 4]];
+      const ux = p1[0] - p0[0], uy = p1[1] - p0[1], uz = p1[2] - p0[2];
+      const vx = p2[0] - p1[0], vy = p2[1] - p1[1], vz = p2[2] - p1[2];
+      const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+      if (cx * avgN[0] + cy * avgN[1] + cz * avgN[2] <= 0) { convex = false; break; }
+    }
+    if (!convex) continue;
+    candidates.push({ f1i, f2i, quad, dot });
+  }
+  candidates.sort((a, b) => b.dot - a.dot);
+
+  const mergedMask = new Uint8Array(faces.length);
+  const newFaces = [];
+  for (const c of candidates) {
+    if (mergedMask[c.f1i] || mergedMask[c.f2i]) continue;
+    mergedMask[c.f1i] = 1;
+    mergedMask[c.f2i] = 1;
+    newFaces.push(c.quad);
+    stats.mergedQuads++;
+  }
+  for (let fi = 0; fi < faces.length; fi++) {
+    if (!mergedMask[fi]) newFaces.push(faces[fi]);
+  }
+  faces = newFaces;
+
+  // --- 4. Gentle quad planarization (clamped max vertex displacement) ---
+  const origPos = compactVerts.map(v => [...v]);
+  const mirrorAxis = (part.mirror && part.mirror.enabled)
+    ? (part.mirror.axis === 'x' ? 0 : part.mirror.axis === 'y' ? 1 : 2)
+    : -1;
+  const seamSet = new Set();
+  if (mirrorAxis >= 0) {
+    for (let i = 0; i < compactVerts.length; i++) {
+      if (Math.abs(compactVerts[i][mirrorAxis]) < 0.05) seamSet.add(i);
+    }
+  }
+
+  for (let iter = 0; iter < planarizeIters; iter++) {
+    const accum = compactVerts.map(() => [0, 0, 0, 0]);
+    let touched = 0;
+    for (const f of faces) {
+      if (f.length !== 4) continue;
+      const pts = f.map(vi => compactVerts[vi]);
+      const cx = (pts[0][0] + pts[1][0] + pts[2][0] + pts[3][0]) * 0.25;
+      const cy = (pts[0][1] + pts[1][1] + pts[2][1] + pts[3][1]) * 0.25;
+      const cz = (pts[0][2] + pts[1][2] + pts[2][2] + pts[3][2]) * 0.25;
+      const n = faceNormalVec(f);
+      let maxDist = 0;
+      const dists = pts.map(p => {
+        const d = (p[0] - cx) * n[0] + (p[1] - cy) * n[1] + (p[2] - cz) * n[2];
+        if (Math.abs(d) > maxDist) maxDist = Math.abs(d);
+        return d;
+      });
+      if (maxDist < 0.01) continue;
+      touched++;
+      for (let k = 0; k < 4; k++) {
+        const vi = f[k];
+        accum[vi][0] -= dists[k] * n[0] * 0.5;
+        accum[vi][1] -= dists[k] * n[1] * 0.5;
+        accum[vi][2] -= dists[k] * n[2] * 0.5;
+        accum[vi][3] += 1;
+      }
+    }
+    if (iter === 0) stats.planarizedQuads = touched;
+    if (touched === 0) break;
+    for (let i = 0; i < compactVerts.length; i++) {
+      const a = accum[i];
+      if (a[3] === 0) continue;
+      const inv = 1 / a[3];
+      let nx = compactVerts[i][0] + a[0] * inv;
+      let ny = compactVerts[i][1] + a[1] * inv;
+      let nz = compactVerts[i][2] + a[2] * inv;
+      // Clamp total displacement from original position
+      const dx = nx - origPos[i][0], dy = ny - origPos[i][1], dz = nz - origPos[i][2];
+      const dist = Math.hypot(dx, dy, dz);
+      if (dist > maxPlanarizeMove) {
+        const s = maxPlanarizeMove / dist;
+        nx = origPos[i][0] + dx * s;
+        ny = origPos[i][1] + dy * s;
+        nz = origPos[i][2] + dz * s;
+      }
+      if (mirrorAxis >= 0 && seamSet.has(i)) {
+        if (mirrorAxis === 0) nx = 0;
+        else if (mirrorAxis === 1) ny = 0;
+        else nz = 0;
+      }
+      compactVerts[i] = [nx, ny, nz];
+    }
+  }
+
+  // --- 5. Optional Z=0 symmetry snap (only if mesh spans both +Z and -Z) ---
+  if (snapSymmetry && mirrorAxis < 0) {
+    let hasPos = false, hasNeg = false;
+    for (const v of compactVerts) {
+      if (v[2] > symTol) hasPos = true;
+      if (v[2] < -symTol) hasNeg = true;
+    }
+    if (hasPos && hasNeg) {
+      const paired = new Uint8Array(compactVerts.length);
+      for (let i = 0; i < compactVerts.length; i++) {
+        if (paired[i]) continue;
+        const v = compactVerts[i];
+        if (Math.abs(v[2]) <= symTol * 0.5) {
+          if (v[2] !== 0) { v[2] = 0; stats.symSnappedVerts++; }
+          paired[i] = 1;
+          continue;
+        }
+        let bestJ = -1, bestD = symTol;
+        for (let j = i + 1; j < compactVerts.length; j++) {
+          if (paired[j]) continue;
+          const u = compactVerts[j];
+          const d = Math.hypot(v[0] - u[0], v[1] - u[1], v[2] + u[2]);
+          if (d < bestD) { bestD = d; bestJ = j; }
+        }
+        if (bestJ >= 0 && bestD > 1e-4) {
+          const u = compactVerts[bestJ];
+          const mx = (v[0] + u[0]) * 0.5;
+          const my = (v[1] + u[1]) * 0.5;
+          const mz = (Math.abs(v[2]) + Math.abs(u[2])) * 0.5;
+          const sgn = v[2] >= 0 ? 1 : -1;
+          compactVerts[i] = [mx, my, sgn * mz];
+          compactVerts[bestJ] = [mx, my, -sgn * mz];
+          paired[i] = 1;
+          paired[bestJ] = 1;
+          stats.symSnappedVerts += 2;
+        }
+      }
+    }
+  }
+
+  part.verts = compactVerts;
+  part.faces = faces;
+  if (Array.isArray(part.looseEdges)) part.looseEdges = looseEdges;
+  if (mirrorAxis >= 0) clampPartToMirrorSide(part);
+
+  return { ok: true, stats };
+}

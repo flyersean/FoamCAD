@@ -249,6 +249,17 @@ If you want to see and fine-tune individual ribs right inside your 3D model:
    - **On (Checked):** Moving a rib on the right wing automatically moves and recalculates its matching partner rib on the left wing.
    - **Off (Unchecked):** Moves only the single selected rib independently (useful for asymmetric servo or battery bays).
 
+> **Important — Regenerating 3D Ribs After Mesh Edits:** Generated 3D rib objects are snapshots of the mesh at the time they were sliced; they **do not** auto-update if you later edit the parent mesh or run **Edit ▾ → ✨ Clean Up for Unwrap**. After reshaping or cleaning up a wing or fuselage, click **Generate 3D Ribs** again (or nudge a rib's **Span %** slider) to re-slice the ribs from the updated geometry.
+
+### Using the Wing Rib Tool to Create Fuselage Bulkheads & Formers
+You can use the exact same Wing Rib tool to slice internal bulkheads/formers inside **any** hollow 3D object — such as a fuselage, engine nacelle, or battery pod:
+
+1. **Clean Up the Mesh First:** Select your fuselage and run **Edit ▾ → ✨ Clean Up for Unwrap** (welds duplicate vertices, unifies normals, merges coplanar triangles into quads, and snaps near-symmetric vertices across `Z = 0` so left/right sides slice identically).
+2. **Enable Auto-Slice Ribs:** With the fuselage selected in **Object (`1`)** mode, check **Define as Wing (Auto-Slice Ribs)** in the Right Panel.
+3. **Pick the Lengthwise Axis:** Set **Span Axis** to the axis that runs along the length of the object (for a standard fuselage running nose-to-tail, choose **`X`** instead of `Z`).
+4. **Place & Generate Bulkheads:** Choose **Auto (Even)** or **Manual (%)** station percentages (for example, `0, 25, 55, 85, 100`), then click **Generate 3D Ribs**.
+5. **Fine-Tune Stations:** Select any generated bulkhead and drag the **Span %** slider to position it right behind a motor mount, wing saddle, or battery bay — FoamCAD re-slices the cross-section live at the new station. If you later tweak the fuselage shape, re-run **Generate 3D Ribs** so the bulkheads match the updated mesh.
+
 ---
 
 ## 11. 2D Foamboard Patterns, Nesting & 1:1 Tiled Printing
