@@ -251,6 +251,8 @@ If you want to see and fine-tune individual ribs right inside your 3D model:
 
 > **Important — Regenerating 3D Ribs After Mesh Edits:** Generated 3D rib objects are snapshots of the mesh at the time they were sliced; they **do not** auto-update if you later edit the parent mesh or run **Edit ▾ → ✨ Clean Up for Unwrap**. After reshaping or cleaning up a wing or fuselage, click **Generate 3D Ribs** again (or nudge a rib's **Span %** slider) to re-slice the ribs from the updated geometry.
 
+> **Note — Clean Up & Tight Mating Seams:** **Edit ▾ → ✨ Clean Up for Unwrap** caps vertex movement to tiny tolerances (`≤ 0.25 mm` welding, `≤ 0.5 mm` quad planarization, `≤ 1.0 mm` Z-symmetry snap), which is negligible for hand-cut foamboard. However, if two separate parts are modeled to fit tightly together (for example, a laser-cut cowling meeting a fuselage), running Clean Up on each part independently can shift mating edges slightly in opposite directions. Run **Clean Up for Unwrap** *before* generating dependent parts (ribs, bulkheads, or mating cutouts), and inspect tight laser-cut seams afterward (or **Undo** if a mating edge shifts).
+
 ### Using the Wing Rib Tool to Create Fuselage Bulkheads & Formers
 You can use the exact same Wing Rib tool to slice internal bulkheads/formers inside **any** hollow 3D object — such as a fuselage, engine nacelle, or battery pod:
 
