@@ -5382,6 +5382,37 @@ async function saveProjectFile() {
   }
 }
 
+function newProjectFile() {
+  if (state.parts.length > 0 && !confirm('Start a new empty project? Any unsaved changes will be lost.')) {
+    return;
+  }
+  cancelFaceOp?.();
+  cancelRotateOp?.();
+  cancelTransformPreview?.();
+  cancelKnife?.();
+  cancelLine?.();
+
+  for (const layer of state.uvPaintLayers.values()) {
+    if (layer?.tex) layer.tex.dispose();
+  }
+  state.uvPaintLayers.clear();
+  for (const tex of state.uvCustomTextures.values()) {
+    if (tex) tex.dispose();
+  }
+  state.uvCustomTextures.clear();
+
+  state.parts = [];
+  state.activePartId = null;
+  state.selectedPartIds?.clear?.();
+  state.selectedFaces.clear();
+  state.selectedEdges.clear();
+  state.selectedVerts.clear();
+  state.undoStack = [];
+  state.redoStack = [];
+  rebuildAll();
+  setStatus('Started a new empty project.');
+}
+
 async function openProjectText(text, filename = 'project.smod') {
   const loaded = deserializeProject(text);
   pushUndo();
@@ -5629,6 +5660,7 @@ document.querySelectorAll('#topbar .menu-trigger').forEach(trigger => {
   });
 });
 
+document.getElementById('btn-file-new')?.addEventListener('click', () => { closeFileMenu(); newProjectFile(); });
 document.getElementById('btn-file-save')?.addEventListener('click', () => { closeFileMenu(); saveProjectFile(); });
 document.getElementById('btn-file-export-obj')?.addEventListener('click', () => { closeFileMenu(); exportOBJFile(); });
 document.getElementById('btn-file-export-stl')?.addEventListener('click', () => { closeFileMenu(); exportSTLFile(); });
