@@ -4,6 +4,8 @@
 
 ### 👉 [**Try FoamCAD in your browser →**](https://flyersean.github.io/FoamCAD/)
 
+![FoamCAD Screenshot](docs/fcscreenshot.png)
+
 FoamCAD combines a precision slider-driven low-poly 3D modeler with an automatic 2D foamboard unwrapper, sheet nester, and 1:1 tiled plan printer. Design wings, fuselages, tail surfaces, and custom airframes in 3D, then immediately unwrap them into cut-ready foamboard plans.
 
 ---
