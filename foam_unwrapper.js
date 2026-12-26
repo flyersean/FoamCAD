@@ -764,6 +764,9 @@ function unwrapSinglePart(part, options) {
 
   // Identify wing tip cap faces so they always unwrap as separate "Wing Tip" pieces
   // instead of staying attached to the wing skin panel.
+  // Also auto-seam the root centerline (spanAxis ≈ 0) on symmetric wings so each
+  // wing half (L / R) unwraps cleanly from root to tip instead of colliding across
+  // the dihedral joint and getting arbitrarily sliced by sheet-splitting.
   const tipCapSide = new Map(); // fi -> 'R' | 'L' | ''
   const isWingPart = !!(part.wingConfig?.enabled || /\bwing\b/i.test(part.name || ''));
   if (isWingPart && part.verts && part.verts.length > 0) {
@@ -794,6 +797,15 @@ function unwrapSinglePart(part, options) {
           const outerIsMax = Math.abs(maxS) >= Math.abs(minS);
           if (outerIsMax && cS >= maxS - tipTol) tipCapSide.set(fi, '');
           else if (!outerIsMax && cS <= minS + tipTol) tipCapSide.set(fi, '');
+        }
+      }
+      if (isSym) {
+        const rootTol = Math.max(1.5, spanLen * 0.003);
+        for (const [ek] of edgeMap) {
+          const [a, b] = ek.split('_').map(Number);
+          if (Math.abs(part.verts[a][spanAxis]) <= rootTol && Math.abs(part.verts[b][spanAxis]) <= rootTol) {
+            seamSet.add(ek);
+          }
         }
       }
     }
