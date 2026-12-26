@@ -5518,7 +5518,8 @@ function getPatternOptions() {
     sheetW: Math.max(100, parseFloat(wStr) || 508),
     sheetH: Math.max(100, parseFloat(hStr) || 762),
     foamThickness: Math.max(1, parseFloat(document.getElementById('pt-foam-thick')?.value) || 5),
-    creaseAngleDeg: Math.max(15, Math.min(180, parseFloat(document.getElementById('pt-crease-deg')?.value) || 135))
+    creaseAngleDeg: Math.max(15, Math.min(180, parseFloat(document.getElementById('pt-crease-deg')?.value) || 135)),
+    projectCutouts: document.getElementById('pt-cutouts')?.checked ?? true
   };
 }
 
@@ -5561,6 +5562,7 @@ function runFoamUnwrap(activeOnly = false) {
 
   foamState.patternData = unwrapPartsToSheets(targetParts, {
     ...opts,
+    cutterParts: state.parts.filter(p => p.visible && p.faces.length > 0),
     extraIslands: activeOnly ? [] : foamState.extraRibIslands,
     paintCanvases
   });
@@ -5594,7 +5596,7 @@ document.getElementById('btn-view-3d')?.addEventListener('click', () => setFoamV
 document.getElementById('btn-view-2d')?.addEventListener('click', () => setFoamViewMode('2d'));
 document.getElementById('btn-pt-unwrap-all')?.addEventListener('click', () => runFoamUnwrap(false));
 document.getElementById('btn-pt-unwrap-active')?.addEventListener('click', () => runFoamUnwrap(true));
-['pt-sheet-size', 'pt-foam-thick', 'pt-crease-deg'].forEach(id => {
+['pt-sheet-size', 'pt-foam-thick', 'pt-crease-deg', 'pt-cutouts'].forEach(id => {
   document.getElementById(id)?.addEventListener('change', () => {
     if (foamState.viewMode === '2d') runFoamUnwrap(foamState.lastActiveOnly);
     else foamState.patternDirty = true;

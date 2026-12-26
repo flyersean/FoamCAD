@@ -341,7 +341,164 @@ function orientIslandMinBBox(facesOut, foldEdgesOut, cutEdgesOut, ribMarksOut = 
   };
 }
 
-function finalizeIsland(part, placed, foldEdgeMap, islandIndex, ribPlanes = []) {
+function computePartBBox(part) {
+  let minX = Infinity, minY = Infinity, minZ = Infinity;
+  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+  for (const v of (part.verts || [])) {
+    if (v[0] < minX) minX = v[0];
+    if (v[1] < minY) minY = v[1];
+    if (v[2] < minZ) minZ = v[2];
+    if (v[0] > maxX) maxX = v[0];
+    if (v[1] > maxY) maxY = v[1];
+    if (v[2] > maxZ) maxZ = v[2];
+  }
+  return { minX, minY, minZ, maxX, maxY, maxZ };
+}
+
+function bboxesOverlap3D(a, b, pad = 0.05) {
+  return !(
+    a.maxX + pad < b.minX || b.maxX + pad < a.minX ||
+    a.maxY + pad < b.minY || b.maxY + pad < a.minY ||
+    a.maxZ + pad < b.minZ || b.maxZ + pad < a.minZ
+  );
+}
+
+function buildCutterMeshCache(part) {
+  const bbox = computePartBBox(part);
+  const tris = [];
+  for (const f of (part.faces || [])) {
+    if (!f || f.length < 3) continue;
+    const v0 = part.verts[f[0]];
+    if (!v0) continue;
+    for (let i = 1; i < f.length - 1; i++) {
+      const v1 = part.verts[f[i]];
+      const v2 = part.verts[f[i + 1]];
+      if (!v1 || !v2) continue;
+      tris.push({
+        v0, v1, v2,
+        minX: Math.min(v0[0], v1[0], v2[0]),
+        minY: Math.min(v0[1], v1[1], v2[1]),
+        minZ: Math.min(v0[2], v1[2], v2[2]),
+        maxX: Math.max(v0[0], v1[0], v2[0]),
+        maxY: Math.max(v0[1], v1[1], v2[1]),
+        maxZ: Math.max(v0[2], v1[2], v2[2])
+      });
+    }
+  }
+  return { id: part.id, name: part.name || 'Part', ribMeta: part.ribMeta || null, bbox, tris };
+}
+
+/**
+ * Intersect a cutter 3D triangle (p0, p1, p2) with a target 3D triangle (a3, b3, c3)
+ * and return the clipped 2D segment [{x,y}, {x,y}] mapped into target's 2D triangle (a2, b2, c2),
+ * or null if no non-coplanar interior intersection exists.
+ */
+function intersectCutterTriWithTargetTri(p0, p1, p2, a3, b3, c3, a2, b2, c2) {
+  const e1x = b3[0] - a3[0], e1y = b3[1] - a3[1], e1z = b3[2] - a3[2];
+  const e2x = c3[0] - a3[0], e2y = c3[1] - a3[1], e2z = c3[2] - a3[2];
+  const nx = e1y * e2z - e1z * e2y;
+  const ny = e1z * e2x - e1x * e2z;
+  const nz = e1x * e2y - e1y * e2x;
+  const nLen = Math.hypot(nx, ny, nz);
+  if (nLen < 1e-8) return null;
+  const unx = nx / nLen, uny = ny / nLen, unz = nz / nLen;
+  const planeD = unx * a3[0] + uny * a3[1] + unz * a3[2];
+
+  const dist = (v) => unx * v[0] + uny * v[1] + unz * v[2] - planeD;
+  const d0 = dist(p0), d1 = dist(p1), d2 = dist(p2);
+  const eps = 1e-4;
+  if ((d0 > eps && d1 > eps && d2 > eps) || (d0 < -eps && d1 < -eps && d2 < -eps)) return null;
+  if (Math.abs(d0) <= eps && Math.abs(d1) <= eps && Math.abs(d2) <= eps) return null; // coplanar
+
+  const pts = [p0, p1, p2];
+  const ds = [d0, d1, d2];
+  const hits3 = [];
+  for (let i = 0; i < 3; i++) {
+    const j = (i + 1) % 3;
+    const da = ds[i], db = ds[j];
+    if (Math.abs(da) <= eps) {
+      hits3.push(pts[i]);
+    } else if ((da > eps && db < -eps) || (da < -eps && db > eps)) {
+      const t = da / (da - db);
+      const va = pts[i], vb = pts[j];
+      hits3.push([
+        va[0] + t * (vb[0] - va[0]),
+        va[1] + t * (vb[1] - va[1]),
+        va[2] + t * (vb[2] - va[2])
+      ]);
+    }
+  }
+  if (hits3.length < 2) return null;
+
+  // Pick the two farthest plane-crossing points
+  let hA = hits3[0], hB = hits3[1], bestD = -1;
+  for (let i = 0; i < hits3.length; i++) {
+    for (let j = i + 1; j < hits3.length; j++) {
+      const d = Math.hypot(
+        hits3[j][0] - hits3[i][0],
+        hits3[j][1] - hits3[i][1],
+        hits3[j][2] - hits3[i][2]
+      );
+      if (d > bestD) { bestD = d; hA = hits3[i]; hB = hits3[j]; }
+    }
+  }
+  if (bestD < 0.1) return null;
+
+  // Barycentric coordinates of a 3D point on the target triangle plane
+  const dot11 = e1x * e1x + e1y * e1y + e1z * e1z;
+  const dot12 = e1x * e2x + e1y * e2y + e1z * e2z;
+  const dot22 = e2x * e2x + e2y * e2y + e2z * e2z;
+  const invDenom = 1 / (dot11 * dot22 - dot12 * dot12);
+  if (!isFinite(invDenom)) return null;
+
+  const toBary = (p) => {
+    const rx = p[0] - a3[0], ry = p[1] - a3[1], rz = p[2] - a3[2];
+    const dot1r = e1x * rx + e1y * ry + e1z * rz;
+    const dot2r = e2x * rx + e2y * ry + e2z * rz;
+    const u = (dot22 * dot1r - dot12 * dot2r) * invDenom;
+    const v = (dot11 * dot2r - dot12 * dot1r) * invDenom;
+    return [1 - u - v, u, v]; // [w, u, v] for [a, b, c]
+  };
+
+  const bA = toBary(hA);
+  const bB = toBary(hB);
+
+  // Clip segment t in [0, 1] against barycentric constraints w>=0, u>=0, v>=0
+  let tMin = 0, tMax = 1;
+  for (let k = 0; k < 3; k++) {
+    const val0 = bA[k];
+    const dVal = bB[k] - bA[k];
+    if (Math.abs(dVal) < 1e-9) {
+      if (val0 < -1e-5) return null;
+    } else {
+      const t = -val0 / dVal;
+      if (dVal > 0) {
+        if (t > tMin) tMin = t;
+      } else {
+        if (t < tMax) tMax = t;
+      }
+      if (tMin > tMax + 1e-6) return null;
+    }
+  }
+  if (tMax - tMin < 1e-5) return null;
+
+  const eval2D = (t) => {
+    const w = bA[0] + t * (bB[0] - bA[0]);
+    const u = bA[1] + t * (bB[1] - bA[1]);
+    const v = bA[2] + t * (bB[2] - bA[2]);
+    return {
+      x: w * a2.x + u * b2.x + v * c2.x,
+      y: w * a2.y + u * b2.y + v * c2.y
+    };
+  };
+
+  const p2A = eval2D(tMin);
+  const p2B = eval2D(tMax);
+  if (Math.hypot(p2B.x - p2A.x, p2B.y - p2A.y) < 0.25) return null;
+  return [p2A, p2B];
+}
+
+function finalizeIsland(part, placed, foldEdgeMap, islandIndex, ribPlanes = [], cutterCaches = []) {
   // Collect cut edges: any face edge that is NOT an internal fold/coplanar edge
   const cutEdgesOut = [];
   for (const [fi, pts] of placed.entries()) {
@@ -351,6 +508,56 @@ function finalizeIsland(part, placed, foldEdgeMap, islandIndex, ribPlanes = []) 
       const ek = edgeKey(p1.vId, p2.vId);
       if (foldEdgeMap.has(ek)) continue;
       cutEdgesOut.push({ p1: { x: p1.x, y: p1.y }, p2: { x: p2.x, y: p2.y }, edgeKey: ek });
+    }
+  }
+
+  // Project 3D intersections from other visible parts (wings, stabs, intakes) as interior 2D cut lines
+  if (cutterCaches && cutterCaches.length > 0 && part.verts) {
+    const partBBox = computePartBBox(part);
+    const activeCutters = cutterCaches.filter(c => {
+      if (c.id === part.id) return false;
+      if (c.ribMeta?.parentPartId === part.id || part.ribMeta?.parentPartId === c.id) return false;
+      return bboxesOverlap3D(partBBox, c.bbox);
+    });
+    if (activeCutters.length > 0) {
+      for (const [, pts] of placed.entries()) {
+        if (pts.length < 3) continue;
+        const v0 = part.verts[pts[0].vId];
+        if (!v0) continue;
+        for (let i = 1; i < pts.length - 1; i++) {
+          const v1 = part.verts[pts[i].vId];
+          const v2 = part.verts[pts[i + 1].vId];
+          if (!v1 || !v2) continue;
+          const triBox = {
+            minX: Math.min(v0[0], v1[0], v2[0]),
+            minY: Math.min(v0[1], v1[1], v2[1]),
+            minZ: Math.min(v0[2], v1[2], v2[2]),
+            maxX: Math.max(v0[0], v1[0], v2[0]),
+            maxY: Math.max(v0[1], v1[1], v2[1]),
+            maxZ: Math.max(v0[2], v1[2], v2[2])
+          };
+          for (const cutter of activeCutters) {
+            if (!bboxesOverlap3D(triBox, cutter.bbox)) continue;
+            for (const ct of cutter.tris) {
+              if (!bboxesOverlap3D(triBox, ct)) continue;
+              const seg = intersectCutterTriWithTargetTri(
+                ct.v0, ct.v1, ct.v2,
+                v0, v1, v2,
+                pts[0], pts[i], pts[i + 1]
+              );
+              if (seg) {
+                cutEdgesOut.push({
+                  p1: seg[0],
+                  p2: seg[1],
+                  edgeKey: `cutout_${cutter.id}`,
+                  isCutout: true,
+                  sourcePart: cutter.name
+                });
+              }
+            }
+          }
+        }
+      }
     }
   }
 
@@ -450,7 +657,7 @@ function finalizeIsland(part, placed, foldEdgeMap, islandIndex, ribPlanes = []) 
 }
 
 function unwrapSinglePart(part, options) {
-  const { creaseAngleDeg = 135, foamThickness = 5, ribPlanes = [] } = options;
+  const { creaseAngleDeg = 135, foamThickness = 5, ribPlanes = [], cutterCaches = [] } = options;
   if (!part || !part.faces || part.faces.length === 0) return [];
 
   // 1. Flat-plate shortcut (H-Stab, V-Stab, flat wings, bulkheads)
@@ -496,7 +703,7 @@ function unwrapSinglePart(part, options) {
       }
     }
 
-    return [finalizeIsland(part, placed, coplanarMap, 0)];
+    return [finalizeIsland(part, placed, coplanarMap, 0, [], cutterCaches)];
   }
 
   const seamSet = new Set(part.seams || []);
@@ -650,7 +857,7 @@ function unwrapSinglePart(part, options) {
     }
 
     const isTipIsland = tipCapSide.has(startFi);
-    const isl = finalizeIsland(part, placed, foldEdgeMap, islands.length, isTipIsland ? [] : ribPlanes);
+    const isl = finalizeIsland(part, placed, foldEdgeMap, islands.length, isTipIsland ? [] : ribPlanes, cutterCaches);
     if (isTipIsland) {
       const side = tipCapSide.get(startFi);
       isl.label = side ? `Wing Tip (${side})` : 'Wing Tip';
@@ -1798,17 +2005,25 @@ export function unwrapPartsToSheets(parts, options = {}) {
     foamThickness = 5,
     creaseAngleDeg = 135,
     extraIslands = [],
-    paintCanvases = null
+    paintCanvases = null,
+    projectCutouts = true,
+    cutterParts = null
   } = options;
 
   const usableW = Math.max(20, sheetW - margin * 2);
   const usableH = Math.max(20, sheetH - margin * 2);
 
+  const cutterCaches = projectCutouts
+    ? (cutterParts || parts)
+      .filter(p => p && !p.refImage && p.visible !== false && p.faces && p.faces.length > 0)
+      .map(p => buildCutterMeshCache(p))
+    : [];
+
   const rawIslands = [];
   for (const part of parts) {
     if (part.refImage) continue;
     const { planes: ribPlanes, hasLinked3DRibs } = getWingRibPlanes(part, parts, foamThickness);
-    const partIslands = unwrapSinglePart(part, { creaseAngleDeg, foamThickness, ribPlanes });
+    const partIslands = unwrapSinglePart(part, { creaseAngleDeg, foamThickness, ribPlanes, cutterCaches });
     if (part.ribMeta) {
       for (const isl of partIslands) attachRibDatumToIsland(isl);
     }
