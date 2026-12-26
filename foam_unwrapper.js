@@ -196,46 +196,88 @@ function buildPartAdjacency(part) {
 }
 
 /**
- * Detect if a part is a thin flat foam plate (e.g., H-Stab, V-Stab, flat wing, bulkhead)
- * whose smallest bounding-box dimension is <= ~1.5x foamThickness.
- * Returns { axisIdx, faceIndices } containing ALL coplanar faces on one side of the plate
- * (e.g. both L/R halves and any subdivided strips), or null if it's a hollow 3D part.
+ * Detect if a part is a thin flat foam plate (e.g., H-Stab, V-Stab, flat wing, bulkhead,
+ * or any solidified/tilted flat foam piece) whose thickness along its main face normal
+ * is <= ~1.5x foamThickness.
+ * Works for BOTH axis-aligned and arbitrarily tilted (dihedral/angled) flat plates.
+ * Returns { uVec, vVec, faceIndices } containing ALL coplanar faces on one side of the plate,
+ * or null if it's a hollow 3D part.
  */
 function detectFlatPlateFaces(part, foamThickness) {
   if (!part.verts || part.verts.length < 3 || !part.faces || part.faces.length === 0) return null;
-  let minX = Infinity, minY = Infinity, minZ = Infinity;
-  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
-  for (const v of part.verts) {
-    if (v[0] < minX) minX = v[0];
-    if (v[1] < minY) minY = v[1];
-    if (v[2] < minZ) minZ = v[2];
-    if (v[0] > maxX) maxX = v[0];
-    if (v[1] > maxY) maxY = v[1];
-    if (v[2] > maxZ) maxZ = v[2];
+
+  // Collect only vertices actually referenced by faces (ignore orphan vertices)
+  const usedVerts = new Set();
+  let bestFi = -1, bestArea = 0;
+  for (let fi = 0; fi < part.faces.length; fi++) {
+    const f = part.faces[fi];
+    if (!f || f.length < 3) continue;
+    for (const vi of f) usedVerts.add(vi);
+    const area = computeFaceArea3D(part, fi);
+    if (area > bestArea) { bestArea = area; bestFi = fi; }
   }
-  const extents = [maxX - minX, maxY - minY, maxZ - minZ];
-  const sortedIdx = [0, 1, 2].sort((a, b) => extents[a] - extents[b]);
-  const thinAxis = sortedIdx[0];
-  const d0 = extents[thinAxis], d1 = extents[sortedIdx[1]], d2 = extents[sortedIdx[2]];
+  if (bestFi < 0 || bestArea <= 1e-4 || usedVerts.size < 3) return null;
+
+  const n = computeFaceNormalVec(part, bestFi);
+  const nLen = Math.hypot(n.x, n.y, n.z);
+  if (nLen < 1e-6) return null;
+  const nx = n.x / nLen, ny = n.y / nLen, nz = n.z / nLen;
+
+  // Build orthonormal in-plane basis (uVec, vVec) perpendicular to normal (nx, ny, nz)
+  const ref = Math.abs(nx) < 0.85 ? [1, 0, 0] : [0, 1, 0];
+  let ux = ref[1] * nz - ref[2] * ny;
+  let uy = ref[2] * nx - ref[0] * nz;
+  let uz = ref[0] * ny - ref[1] * nx;
+  const uLen = Math.hypot(ux, uy, uz) || 1;
+  ux /= uLen; uy /= uLen; uz /= uLen;
+  const vx = ny * uz - nz * uy;
+  const vy = nz * ux - nx * uz;
+  const vz = nx * uy - ny * ux;
+
+  // Measure thickness along N and in-plane extents along U and V
+  let minN = Infinity, maxN = -Infinity;
+  let minU = Infinity, maxU = -Infinity;
+  let minV = Infinity, maxV = -Infinity;
+  for (const vi of usedVerts) {
+    const p = part.verts[vi];
+    if (!p) continue;
+    const dn = p[0] * nx + p[1] * ny + p[2] * nz;
+    const du = p[0] * ux + p[1] * uy + p[2] * uz;
+    const dv = p[0] * vx + p[1] * vy + p[2] * vz;
+    if (dn < minN) minN = dn;
+    if (dn > maxN) maxN = dn;
+    if (du < minU) minU = du;
+    if (du > maxU) maxU = du;
+    if (dv < minV) minV = dv;
+    if (dv > maxV) maxV = dv;
+  }
+
+  const thick = maxN - minN;
+  const spanU = maxU - minU;
+  const spanV = maxV - minV;
   const thinLimit = Math.max(foamThickness * 1.5, 8);
-  // Thin in 1 axis, and at least 3.5x wider in the other two axes
-  if (d0 <= thinLimit && d1 >= d0 * 3.5 && d2 >= d0 * 3.5) {
-    // Collect faces facing +thinAxis vs -thinAxis and pick whichever side has larger total area
+
+  if (thick <= thinLimit && Math.max(spanU, spanV) >= Math.max(thick * 2.0, 10) && Math.min(spanU, spanV) >= Math.max(thick * 1.2, 4)) {
     const posFaces = [], negFaces = [];
-    let posArea = 0, negArea = 0;
+    let posArea = 0, negArea = 0, edgeArea = 0, otherArea = 0;
     for (let fi = 0; fi < part.faces.length; fi++) {
       const f = part.faces[fi];
       if (!f || f.length < 3) continue;
-      const n = computeFaceNormalVec(part, fi);
-      const comp = n[thinAxis];
-      if (Math.abs(comp) < 0.85) continue;
+      const fn = computeFaceNormalVec(part, fi);
+      const dot = fn.x * nx + fn.y * ny + fn.z * nz;
       const area = computeFaceArea3D(part, fi);
       if (area <= 1e-4) continue;
-      if (comp > 0) { posFaces.push(fi); posArea += area; }
-      else { negFaces.push(fi); negArea += area; }
+      if (dot > 0.9) { posFaces.push(fi); posArea += area; }
+      else if (dot < -0.9) { negFaces.push(fi); negArea += area; }
+      else if (Math.abs(dot) < 0.35) { edgeArea += area; }
+      else { otherArea += area; }
     }
     const chosen = posArea >= negArea ? posFaces : negFaces;
-    if (chosen.length > 0) return { axisIdx: thinAxis, faceIndices: chosen };
+    const mainArea = Math.max(posArea, negArea);
+    // Reject if significant angled/non-slab faces exist
+    if (chosen.length > 0 && otherArea <= mainArea * 0.15) {
+      return { uVec: [ux, uy, uz], vVec: [vx, vy, vz], faceIndices: chosen };
+    }
   }
   return null;
 }
@@ -709,11 +751,11 @@ function unwrapSinglePart(part, options) {
   const { creaseAngleDeg = 135, foamThickness = 5, ribPlanes = [], cutterCaches = [] } = options;
   if (!part || !part.faces || part.faces.length === 0) return [];
 
-  // 1. Flat-plate shortcut (H-Stab, V-Stab, flat wings, bulkheads)
+  // 1. Flat-plate shortcut (H-Stab, V-Stab, flat wings, bulkheads, solidified plates)
   const flatInfo = detectFlatPlateFaces(part, foamThickness);
   if (flatInfo && flatInfo.faceIndices.length > 0) {
-    const uAxis = flatInfo.axisIdx === 0 ? 1 : 0;
-    const vAxis = flatInfo.axisIdx === 2 ? 1 : 2;
+    const [ux, uy, uz] = flatInfo.uVec;
+    const [vx, vy, vz] = flatInfo.vVec;
     const placed = new Map();
     const geomEdgeCounts = new Map();
     const ptKey = (x, y) => `${Math.round(x * 20)},${Math.round(y * 20)}`;
@@ -724,11 +766,14 @@ function unwrapSinglePart(part, options) {
 
     for (const fi of flatInfo.faceIndices) {
       const f = part.faces[fi];
-      const pts2d = f.map(vi => ({
-        vId: vi,
-        x: part.verts[vi][uAxis],
-        y: part.verts[vi][vAxis]
-      }));
+      const pts2d = f.map(vi => {
+        const p = part.verts[vi];
+        return {
+          vId: vi,
+          x: p[0] * ux + p[1] * uy + p[2] * uz,
+          y: p[0] * vx + p[1] * vy + p[2] * vz
+        };
+      });
       placed.set(fi, pts2d);
       for (let i = 0; i < pts2d.length; i++) {
         const a = pts2d[i], b = pts2d[(i + 1) % pts2d.length];

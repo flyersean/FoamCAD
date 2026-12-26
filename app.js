@@ -1825,6 +1825,43 @@ function getSnappedPoint(event) {
   const snapVert = document.getElementById('snap-vert').checked;
   const snapMid = document.getElementById('snap-mid')?.checked ?? false;
 
+  // Optional single-plane lock for Line Tool (active after first point is placed)
+  let lockPlaneAxis = null; // 'x' | 'y' | 'z' (the coordinate held constant)
+  let lockPlaneVal = 0;
+  let lockPlaneObj = null;
+  let lockPlaneTag = '';
+  const planeLockOn = state.mode === 'line'
+    && state.linePoints.length >= 1
+    && !!document.getElementById('line-plane-lock')?.checked;
+  if (planeLockOn) {
+    const p0 = state.linePoints[0];
+    let mode = document.getElementById('line-plane-axis')?.value || 'auto';
+    if (mode === 'auto') {
+      const dir = new THREE.Vector3();
+      camera.getWorldDirection(dir);
+      const ax = Math.abs(dir.x), ay = Math.abs(dir.y), az = Math.abs(dir.z);
+      if (ay >= ax && ay >= az) mode = 'xz';
+      else if (az >= ax && az >= ay) mode = 'xy';
+      else mode = 'yz';
+    }
+    if (mode === 'xz') {
+      lockPlaneAxis = 'y';
+      lockPlaneVal = p0[1];
+      lockPlaneObj = new THREE.Plane(new THREE.Vector3(0, 1, 0), -p0[1]);
+      lockPlaneTag = `Plane XZ (Y=${p0[1].toFixed(1)})`;
+    } else if (mode === 'xy') {
+      lockPlaneAxis = 'z';
+      lockPlaneVal = p0[2];
+      lockPlaneObj = new THREE.Plane(new THREE.Vector3(0, 0, 1), -p0[2]);
+      lockPlaneTag = `Plane XY (Z=${p0[2].toFixed(1)})`;
+    } else {
+      lockPlaneAxis = 'x';
+      lockPlaneVal = p0[0];
+      lockPlaneObj = new THREE.Plane(new THREE.Vector3(1, 0, 0), -p0[0]);
+      lockPlaneTag = `Plane YZ (X=${p0[0].toFixed(1)})`;
+    }
+  }
+
   let pt = null;
   let snapLabel = 'Free';
 
@@ -1896,10 +1933,24 @@ function getSnappedPoint(event) {
     if (bestPt) {
       pt = new THREE.Vector3(bestPt[0], bestPt[1], bestPt[2]);
       snapLabel = bestKind;
+      if (lockPlaneAxis) {
+        pt[lockPlaneAxis] = lockPlaneVal;
+        snapLabel = `${bestKind} → ${lockPlaneTag}`;
+      }
     }
   }
 
-  // 2. Face hit (if not snapped to vertex/intersection/midpoint/face center)
+  // 2. If Plane Lock is active, intersect the locked plane directly (skipping arbitrary 3D faces/ground)
+  if (!pt && lockPlaneObj) {
+    const hit = new THREE.Vector3();
+    if (raycaster.ray.intersectPlane(lockPlaneObj, hit)) {
+      pt = hit;
+      pt[lockPlaneAxis] = lockPlaneVal;
+      snapLabel = lockPlaneTag;
+    }
+  }
+
+  // 2b. Face hit (if not snapped to vertex/intersection/midpoint/face center)
   if (!pt && snapFace && pickMeshes.length > 0) {
     const hits = raycaster.intersectObjects(pickMeshes.map(pm => pm.mesh), false);
     if (hits.length > 0) {
@@ -1919,11 +1970,12 @@ function getSnappedPoint(event) {
   if (!pt) return null;
 
   // 4. Grid snap (if not snapped to vertex/intersection/midpoint/face center)
-  const snappedToGeom = snapLabel === 'Vertex' || snapLabel === 'Intersection' || snapLabel === 'Edge Midpoint' || snapLabel === 'Face Center';
+  const snappedToGeom = snapLabel.startsWith('Vertex') || snapLabel.startsWith('Intersection')
+    || snapLabel.startsWith('Edge Midpoint') || snapLabel.startsWith('Face Center');
   if (snapGrid && !snappedToGeom) {
-    pt.x = Math.round(pt.x / gridStep) * gridStep;
-    pt.y = Math.round(pt.y / gridStep) * gridStep;
-    pt.z = Math.round(pt.z / gridStep) * gridStep;
+    if (lockPlaneAxis !== 'x') pt.x = Math.round(pt.x / gridStep) * gridStep;
+    if (lockPlaneAxis !== 'y') pt.y = Math.round(pt.y / gridStep) * gridStep;
+    if (lockPlaneAxis !== 'z') pt.z = Math.round(pt.z / gridStep) * gridStep;
     snapLabel += ` + Grid ${gridStep}mm`;
   }
 

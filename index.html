@@ -572,6 +572,17 @@
         <section class="panel-sec" id="line-tool-sec">
           <h3>Line Tool (2D/3D Shape)</h3>
           <p class="hint">Click in viewport to place points. Click near the first point (or press Close) to create a face.</p>
+          <div class="row-inline" style="margin-bottom:6px;">
+            <label class="chk" title="Confine all points after the first vertex to a single flat plane (prevents twisted faces)">
+              <input type="checkbox" id="line-plane-lock" /> Lock Plane
+            </label>
+            <select id="line-plane-axis" title="Which plane to lock to after placing the first point">
+              <option value="auto" selected>Auto (View)</option>
+              <option value="xz">Top (XZ / Y)</option>
+              <option value="xy">Side (XY / Z)</option>
+              <option value="yz">Front (YZ / X)</option>
+            </select>
+          </div>
           <div class="btn-row">
             <button class="mini-btn accent" id="btn-line-close">Close Shape</button>
             <button class="mini-btn danger" id="btn-line-clear">Cancel</button>
