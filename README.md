@@ -36,6 +36,17 @@ FoamCAD combines a precision slider-driven low-poly 3D modeler with an automatic
 
 ---
 
+## Example Model (P-51 Mustang)
+
+Want to explore a complete aircraft right away?
+
+1. **Download the example file:** [**`p51v2.smod`**](https://raw.githubusercontent.com/flyersean/FoamCAD/main/examples/p51v2.smod) (right-click → *Save Link As…*, or open [`examples/p51v2.smod`](examples/p51v2.smod) and click **Download raw file**).
+2. **Open FoamCAD** in your browser: [**flyersean.github.io/FoamCAD**](https://flyersean.github.io/FoamCAD/).
+3. Click **`File ▾` → `Open`** (or **`Import`**) and select the `p51v2.smod` file you downloaded.
+4. Inspect the 3D model, or switch to the **2D Pattern** view to see the unwrapped foamboard sheets.
+
+---
+
 ## Documentation
 
 - 📖 [**User Guide**](docs/USER_GUIDE.md) — Complete walkthrough of 3D modeling, Wing Builder, Rib Location tool, 2D Pattern Unwrapping, and 1:1 Printing.
