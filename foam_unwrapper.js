@@ -498,6 +498,55 @@ function intersectCutterTriWithTargetTri(p0, p1, p2, a3, b3, c3, a2, b2, c2) {
   return [p2A, p2B];
 }
 
+/**
+ * Triangulate a 2D polygon (possibly concave) via ear-clipping.
+ * Returns an array of [i0, i1, i2] index triples into pts.
+ */
+function earClip2D(pts) {
+  const n = pts.length;
+  if (n < 3) return [];
+  if (n === 3) return [[0, 1, 2]];
+  let area = 0;
+  for (let i = 0; i < n; i++) {
+    const a = pts[i], b = pts[(i + 1) % n];
+    area += a.x * b.y - b.x * a.y;
+  }
+  const idx = Array.from({ length: n }, (_, i) => i);
+  if (area < 0) idx.reverse();
+  const tris = [];
+  const cross = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+  const inTri = (p, a, b, c) => {
+    const c1 = cross(a, b, p), c2 = cross(b, c, p), c3 = cross(c, a, p);
+    return c1 >= -1e-6 && c2 >= -1e-6 && c3 >= -1e-6;
+  };
+  let guard = n * n;
+  while (idx.length > 3 && guard-- > 0) {
+    let clipped = false;
+    for (let i = 0; i < idx.length; i++) {
+      const i0 = idx[(i + idx.length - 1) % idx.length];
+      const i1 = idx[i];
+      const i2 = idx[(i + 1) % idx.length];
+      const a = pts[i0], b = pts[i1], c = pts[i2];
+      if (cross(a, b, c) <= 1e-6) continue;
+      let contains = false;
+      for (let j = 0; j < idx.length; j++) {
+        const k = idx[j];
+        if (k === i0 || k === i1 || k === i2) continue;
+        if (inTri(pts[k], a, b, c)) { contains = true; break; }
+      }
+      if (!contains) {
+        tris.push([i0, i1, i2]);
+        idx.splice(i, 1);
+        clipped = true;
+        break;
+      }
+    }
+    if (!clipped) break;
+  }
+  if (idx.length === 3) tris.push([idx[0], idx[1], idx[2]]);
+  return tris;
+}
+
 function finalizeIsland(part, placed, foldEdgeMap, islandIndex, ribPlanes = [], cutterCaches = []) {
   // Collect cut edges: any face edge that is NOT an internal fold/coplanar edge
   const cutEdgesOut = [];
@@ -522,12 +571,12 @@ function finalizeIsland(part, placed, foldEdgeMap, islandIndex, ribPlanes = [], 
     if (activeCutters.length > 0) {
       for (const [, pts] of placed.entries()) {
         if (pts.length < 3) continue;
-        const v0 = part.verts[pts[0].vId];
-        if (!v0) continue;
-        for (let i = 1; i < pts.length - 1; i++) {
-          const v1 = part.verts[pts[i].vId];
-          const v2 = part.verts[pts[i + 1].vId];
-          if (!v1 || !v2) continue;
+        const tris = earClip2D(pts);
+        for (const [i0, i1, i2] of tris) {
+          const v0 = part.verts[pts[i0].vId];
+          const v1 = part.verts[pts[i1].vId];
+          const v2 = part.verts[pts[i2].vId];
+          if (!v0 || !v1 || !v2) continue;
           const triBox = {
             minX: Math.min(v0[0], v1[0], v2[0]),
             minY: Math.min(v0[1], v1[1], v2[1]),
@@ -543,7 +592,7 @@ function finalizeIsland(part, placed, foldEdgeMap, islandIndex, ribPlanes = [], 
               const seg = intersectCutterTriWithTargetTri(
                 ct.v0, ct.v1, ct.v2,
                 v0, v1, v2,
-                pts[0], pts[i], pts[i + 1]
+                pts[i0], pts[i1], pts[i2]
               );
               if (seg) {
                 cutEdgesOut.push({
