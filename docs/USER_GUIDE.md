@@ -251,8 +251,6 @@ If you want to see and fine-tune individual ribs right inside your 3D model:
 
 > **Important — Regenerating 3D Ribs After Mesh Edits:** Generated 3D rib objects are snapshots of the mesh at the time they were sliced; they **do not** auto-update if you later edit the parent mesh or run **Edit ▾ → ✨ Clean Up for Unwrap**. After reshaping or cleaning up a wing or fuselage, click **Generate 3D Ribs** again (or nudge a rib's **Span %** slider) to re-slice the ribs from the updated geometry.
 
-> **Note — Clean Up & Tight Mating Seams:** **Edit ▾ → ✨ Clean Up for Unwrap** caps vertex movement to tiny tolerances (`≤ 0.25 mm` welding, `≤ 0.5 mm` quad planarization, `≤ 1.0 mm` Z-symmetry snap), which is negligible for hand-cut foamboard. However, if two separate parts are modeled to fit tightly together (for example, a laser-cut cowling meeting a fuselage), running Clean Up on each part independently can shift mating edges slightly in opposite directions. Run **Clean Up for Unwrap** *before* generating dependent parts (ribs, bulkheads, or mating cutouts), and inspect tight laser-cut seams afterward (or **Undo** if a mating edge shifts).
-
 ### Using the Wing Rib Tool to Create Fuselage Bulkheads & Formers
 You can use the exact same Wing Rib tool to slice internal bulkheads/formers inside **any** hollow 3D object — such as a fuselage, engine nacelle, or battery pod:
 
@@ -267,6 +265,17 @@ You can use the exact same Wing Rib tool to slice internal bulkheads/formers ins
 ## 11. 2D Foamboard Patterns, Nesting & 1:1 Tiled Printing
 
 Click **2D Pattern** in the top bar at any time to see your flat printable plans. The pattern updates automatically whenever you change your 3D model or sheet settings.
+
+### Preparing Meshes: Clean Up for Unwrap (`Edit ▾ → ✨ Clean Up for Unwrap`)
+Before unfolding a heavily edited or imported part onto 2D plans, select it and run **Edit ▾ → ✨ Clean Up for Unwrap**. It runs a safe, shape-preserving optimization pipeline (with full Undo support) to give you cleaner flat strips and symmetric rib slices:
+1. **Weld Close/Duplicate Vertices (`≤ 0.25 mm`):** Closes tiny cracks that would otherwise split a continuous skin into extra islands.
+2. **Remove Degenerate Faces & Orphan Vertices:** Deletes zero-area slivers and duplicate faces that cause bad normals or jagged cut lines.
+3. **Unify Face Normals:** Ensures consistent outward winding so panels unfold cleanly without flipped faces.
+4. **Merge Coplanar Triangles into Quads (`≤ 18°`):** Converts adjacent nearly-flat triangles back into convex quads so the unwrapper follows smooth strips.
+5. **Gentle Quad Planarization (`≤ 0.5 mm` max move):** Slightly flattens twisted quads for cleaner flat-foam folding while barely changing the silhouette.
+6. **Z-Symmetry Snap (`≤ 1.0 mm` tolerance):** Snaps near-symmetric vertices across the `Z = 0` centerline so left/right skins and bulkheads match identically.
+
+> **Note — Clean Up & Tight Mating Seams:** Because Clean Up caps vertex movement to tiny tolerances (`≤ 0.25 mm` welding, `≤ 0.5 mm` planarization, `≤ 1.0 mm` Z-symmetry snap), any shift is negligible for hand-cut foamboard. However, if two separate parts are modeled to fit tightly together (for example, a laser-cut cowling meeting a fuselage), running Clean Up on each part independently can shift mating edges slightly in opposite directions. Run **Clean Up for Unwrap** *before* generating dependent parts (ribs, bulkheads, or mating cutouts), and inspect tight laser-cut seams afterward (or **Undo** if a mating edge shifts).
 
 ### Sheet & Material Settings
 - **Sheet Size:** Choose standard **20" × 30" Dollar Tree Foamboard (DTFB)**, **30" × 20"**, **A1**, or **Depron** sheets.
