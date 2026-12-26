@@ -473,8 +473,17 @@ export function deserializeProject(jsonText) {
     throw new Error('Not a valid SliderModeler (.smod) project file.');
   }
 
-  const parts = data.parts.map((p, idx) => ({
-    id: p.id || `part_load_${Date.now()}_${idx}`,
+  const seenIds = new Set();
+  const parts = data.parts.map((p, idx) => {
+    let id = p.id || `part_load_${Date.now()}_${idx}`;
+    if (seenIds.has(id)) {
+      let suffix = 2;
+      while (seenIds.has(`${id}_dup${suffix}`)) suffix++;
+      id = `${id}_dup${suffix}`;
+    }
+    seenIds.add(id);
+    return {
+    id,
     name: p.name || `Part ${idx + 1}`,
     visible: p.visible !== false,
     color: typeof p.color === 'number' ? p.color : 0x5b9bd5,
@@ -506,7 +515,8 @@ export function deserializeProject(jsonText) {
     verts: Array.isArray(p.verts) ? p.verts.map(v => [Number(v[0]) || 0, Number(v[1]) || 0, Number(v[2]) || 0]) : [],
     faces: Array.isArray(p.faces) ? p.faces.map(f => f.map(Number)) : [],
     looseEdges: Array.isArray(p.looseEdges) ? p.looseEdges.map(([a, b]) => [Number(a), Number(b)]) : []
-  }));
+    };
+  });
 
   const customStamps = Array.isArray(data.customStamps)
     ? data.customStamps

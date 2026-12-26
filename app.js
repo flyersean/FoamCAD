@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import {
   genId,
+  syncNextId,
   nextColor,
   clonePart,
   weldVertices,
@@ -5098,6 +5099,7 @@ async function openProjectText(text, filename = 'project.smod') {
   state.uvCustomTextures.clear();
 
   state.parts = loaded.parts;
+  syncNextId(state.parts);
   state.activePartId = loaded.activePartId;
   state.selectedFaces.clear();
   state.selectedEdges.clear();

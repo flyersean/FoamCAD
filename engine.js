@@ -18,6 +18,18 @@ export function genId() {
   return 'part_' + (_nextId++);
 }
 
+export function syncNextId(parts) {
+  if (!Array.isArray(parts)) return;
+  for (const p of parts) {
+    if (!p || typeof p.id !== 'string') continue;
+    const m = /^part_(\d+)$/.exec(p.id);
+    if (m) {
+      const n = parseInt(m[1], 10);
+      if (n >= _nextId) _nextId = n + 1;
+    }
+  }
+}
+
 const PALETTE = [
   0x5b9bd5, 0x70ad47, 0xed7d31, 0xa5a5a5, 0xffc000, 0x4472c4, 0xe06c75, 0x56b6c2
 ];
