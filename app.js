@@ -1033,11 +1033,13 @@ function rebuildUI() {
     const isSel = !isAct && state.selectedPartIds.has(p.id);
     item.className = 'group-item' + (isAct ? ' active' : '') + (isSel ? ' selected' : '');
     const hexColor = '#' + new THREE.Color(p.color ?? 0x60a5fa).getHexString();
+    const inPattern = !p.cutoutOnly;
     const metaText = p.refImage
       ? `🖼 ${p.refImage.orient || 'ref'}`
-      : `${p.cutoutOnly ? '✂ ' : ''}${p.mirror.enabled ? '⇄ ' : ''}${p.faces.length}f`;
+      : `${p.mirror.enabled ? '⇄ ' : ''}${p.faces.length}f`;
     item.innerHTML = `
       <button class="g-vis ${p.visible ? 'on' : ''}" title="Show / Hide">${p.visible ? '👁' : '✕'}</button>
+      ${p.refImage ? '' : `<button class="g-pat ${inPattern ? 'on' : ''}" title="${inPattern ? 'Pattern: ON (unwrapped in 2D view — click to exclude from sheet while keeping cutouts)' : 'Pattern: OFF (skipped in 2D sheet, still draws cutouts — click to include)'}">P</button>`}
       ${p.refImage ? '<span style="font-size:12px;width:18px;text-align:center;" title="Reference Image">🖼</span>' : `<input type="color" class="g-color" value="${hexColor}" title="Part Color" />`}
       <span class="g-name">${p.name}</span>
       <span class="g-meta">${metaText}</span>
@@ -1047,6 +1049,20 @@ function rebuildUI() {
       p.visible = !p.visible;
       rebuildAll();
     });
+    const patBtn = item.querySelector('.g-pat');
+    if (patBtn) {
+      patBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        pushUndo();
+        p.cutoutOnly = !p.cutoutOnly;
+        foamState.patternDirty = true;
+        rebuildUI();
+        if (foamState.viewMode === '2d') runFoamUnwrap(foamState.lastActiveOnly);
+        setStatus(p.cutoutOnly
+          ? `"${p.name}": Pattern OFF (excluded from 2D sheet, still draws cutouts).`
+          : `"${p.name}": Pattern ON (included in 2D sheet).`);
+      });
+    }
     const colorInput = item.querySelector('.g-color');
     let colorUndoPushed = false;
     if (colorInput) {
