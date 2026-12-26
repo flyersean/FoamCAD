@@ -463,17 +463,19 @@ export function buildParametricWingPart(params, colorIdx = 0) {
       const ly = pt.y * chord;
       const rx = lx * cosT - ly * sinT + 0.25 * chord;
       const ry = lx * sinT + ly * cosT;
-      // Rotate wing panel by dihedral angle around X axis
-      const wy = originY + ry * cosD + spanDist * sinD;
-      const wz = originZ + zSign * (spanDist * cosD - ry * sinD);
+      // Keep root ring (frac === 0) cleanly on the symmetry plane when mirrored so left/right halves weld with zero overlap
+      const wy = (mirror && frac === 0) ? (originY + ry) : (originY + ry * cosD + spanDist * sinD);
+      const wz = (mirror && frac === 0) ? originZ : (originZ + zSign * (spanDist * cosD - ry * sinD));
       ring.push(verts.length);
       verts.push([xOffset + rx, wy, wz]);
     }
     return ring;
   };
 
+  const sharedRootRing = mirror ? addStationRing(1, 0) : null;
+
   const buildSide = (zSign) => {
-    const r0 = addStationRing(zSign, 0);
+    const r0 = sharedRootRing || addStationRing(zSign, 0);
     const r1 = addStationRing(zSign, 1);
     const n = r0.length;
     for (let i = 0; i < n; i++) {

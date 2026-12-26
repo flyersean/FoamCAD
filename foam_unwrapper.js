@@ -1098,10 +1098,55 @@ function clipIslandHalfPlane(isl, axis, val, keepLess) {
  * Priority 1: Never cut a piece if it fits on the sheet in 0° or 90°.
  * Only split if oversized in both orientations, choosing the orientation with fewest cuts.
  */
+function rotateIslandByAngle(isl, rad) {
+  const out = cloneIsland(isl);
+  const c = Math.cos(rad);
+  const s = Math.sin(rad);
+  const rot = (p) => ({ ...p, x: p.x * c - p.y * s, y: p.x * s + p.y * c });
+  for (const f of out.faces) f.pts2d = f.pts2d.map(rot);
+  for (const ce of out.cutEdges) { ce.p1 = rot(ce.p1); ce.p2 = rot(ce.p2); }
+  for (const fe of out.foldEdges) { fe.p1 = rot(fe.p1); fe.p2 = rot(fe.p2); }
+  if (out.ribMarks) {
+    for (const rm of out.ribMarks) { rm.p1 = rot(rm.p1); rm.p2 = rot(rm.p2); }
+  }
+  if (out.datum) out.datum = rot(out.datum);
+  return normalizeIslandBounds(out);
+}
+
 function ensureIslandFitsSheet(isl, usableW, usableH) {
   const fits0 = isl.width <= usableW + 0.01 && isl.height <= usableH + 0.01;
   const fits90 = isl.height <= usableW + 0.01 && isl.width <= usableH + 0.01;
   if (fits0 || fits90) return [isl];
+
+  // Priority 1: Keep pieces whole — try any rotation angle (1°..179°) before ever cutting
+  let bestAngle = null;
+  let bestArea = Infinity;
+  for (let deg = 1; deg < 180; deg++) {
+    if (deg === 90) continue;
+    const rad = deg * Math.PI / 180;
+    const c = Math.cos(rad), s = Math.sin(rad);
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const f of isl.faces) {
+      for (const p of f.pts2d) {
+        const rx = p.x * c - p.y * s;
+        const ry = p.x * s + p.y * c;
+        if (rx < minX) minX = rx;
+        if (ry < minY) minY = ry;
+        if (rx > maxX) maxX = rx;
+        if (ry > maxY) maxY = ry;
+      }
+    }
+    const w = maxX - minX;
+    const h = maxY - minY;
+    const ok = (w <= usableW + 0.01 && h <= usableH + 0.01) || (h <= usableW + 0.01 && w <= usableH + 0.01);
+    if (ok && w * h < bestArea) {
+      bestArea = w * h;
+      bestAngle = rad;
+    }
+  }
+  if (bestAngle !== null) {
+    return [rotateIslandByAngle(isl, bestAngle)];
+  }
 
   // Choose orientation requiring fewer total pieces (minimizing cuts)
   const pieces0 = Math.ceil(isl.width / usableW) * Math.ceil(isl.height / usableH);
@@ -2148,12 +2193,14 @@ function renderLegendSVG(lx, ly, lw, lh) {
     `    <text class="label" x="6" y="8" font-weight="bold">FOAMCAD PLAN LEGEND</text>`,
     `    <line class="cut" x1="6" y1="15" x2="24" y2="15" />`,
     `    <text class="label" x="28" y="16.5">100% Through-Cut</text>`,
-    `    <line class="score" x1="6" y1="22.5" x2="24" y2="22.5" />`,
-    `    <text class="label" x="28" y="24">50% Score Fold</text>`,
-    `    <line class="bevel" x1="6" y1="30" x2="24" y2="30" />`,
-    `    <text class="label" x="28" y="31.5">45° Bevel / V-Groove</text>`,
-    `    <path class="cal" d="M 10 40 L 10 43 L 110 43 L 110 40" />`,
-    `    <text class="label" x="60" y="39.5" text-anchor="middle">100 mm (1:1 Scale Check)</text>`,
+    `    <line class="cutout" x1="6" y1="22.5" x2="24" y2="22.5" />`,
+    `    <text class="label" x="28" y="24">Interior Cutout (Hole)</text>`,
+    `    <line class="score" x1="6" y1="30" x2="24" y2="30" />`,
+    `    <text class="label" x="28" y="31.5">50% Score Fold</text>`,
+    `    <line class="bevel" x1="6" y1="37.5" x2="24" y2="37.5" />`,
+    `    <text class="label" x="28" y="39">45° Bevel / V-Groove</text>`,
+    `    <path class="cal" d="M 10 48 L 10 51 L 110 51 L 110 48" />`,
+    `    <text class="label" x="60" y="47.5" text-anchor="middle">100 mm (1:1 Scale Check)</text>`,
     `  </g>`
   ].join('\n');
 }
@@ -2172,6 +2219,7 @@ export function exportPatternSVG(patternData, showLabels = true) {
     `  <style>`,
     `    .sheet { fill: #ffffff; stroke: #94a3b8; stroke-width: 0.5; }`,
     `    .cut { fill: none; stroke: #e11d48; stroke-width: 0.45; }`,
+    `    .cutout { fill: none; stroke: #059669; stroke-width: 0.45; stroke-dasharray: 4 1.5 1 1.5; }`,
     `    .score { fill: none; stroke: #0284c7; stroke-width: 0.35; stroke-dasharray: 3 2; }`,
     `    .bevel { fill: none; stroke: #d97706; stroke-width: 0.35; stroke-dasharray: 1.5 1.5; }`,
     `    .ribmark { fill: none; stroke: #a855f7; stroke-width: 0.32; stroke-dasharray: 2.5 1.5; }`,
@@ -2184,7 +2232,7 @@ export function exportPatternSVG(patternData, showLabels = true) {
     const ox = s * (sheetW + sheetGap);
     lines.push(`  <rect class="sheet" x="${ox}" y="0" width="${sheetW}" height="${sheetH}" />`);
     if (s === legendSheetIndex) {
-      lines.push(renderLegendSVG(ox + 15, 15, 140, 50));
+      lines.push(renderLegendSVG(ox + 15, 15, 140, 58));
     }
   }
 
@@ -2207,7 +2255,8 @@ export function exportPatternSVG(patternData, showLabels = true) {
       lines.push(`    <line class="ribmark" x1="${rm.p1.x.toFixed(2)}" y1="${rm.p1.y.toFixed(2)}" x2="${rm.p2.x.toFixed(2)}" y2="${rm.p2.y.toFixed(2)}" />`);
     }
     for (const ce of isl.cutEdges) {
-      lines.push(`    <line class="cut" x1="${ce.p1.x.toFixed(2)}" y1="${ce.p1.y.toFixed(2)}" x2="${ce.p2.x.toFixed(2)}" y2="${ce.p2.y.toFixed(2)}" />`);
+      const cls = ce.isCutout ? 'cutout' : 'cut';
+      lines.push(`    <line class="${cls}" x1="${ce.p1.x.toFixed(2)}" y1="${ce.p1.y.toFixed(2)}" x2="${ce.p2.x.toFixed(2)}" y2="${ce.p2.y.toFixed(2)}" />`);
     }
     if (isl.datum) {
       const dx = isl.datum.x, dy = isl.datum.y, r = 3.5;
@@ -2259,7 +2308,7 @@ export function exportPatternDXF(patternData) {
   for (const isl of islands) {
     for (const ce of isl.cutEdges) {
       const a = xform(isl, ce.p1), b = xform(isl, ce.p2);
-      addLine('CUT', a.x, a.y, b.x, b.y);
+      addLine(ce.isCutout ? 'CUTOUT' : 'CUT', a.x, a.y, b.x, b.y);
     }
     for (const fe of isl.foldEdges) {
       const a = xform(isl, fe.p1), b = xform(isl, fe.p2);
@@ -2330,7 +2379,8 @@ export function buildTiledPrintHTML(patternData, paper = 'letter', showLabels = 
             svgParts.push(`<line class="ribmark" x1="${rm.p1.x.toFixed(2)}" y1="${rm.p1.y.toFixed(2)}" x2="${rm.p2.x.toFixed(2)}" y2="${rm.p2.y.toFixed(2)}" />`);
           }
           for (const ce of isl.cutEdges) {
-            svgParts.push(`<line class="cut" x1="${ce.p1.x.toFixed(2)}" y1="${ce.p1.y.toFixed(2)}" x2="${ce.p2.x.toFixed(2)}" y2="${ce.p2.y.toFixed(2)}" />`);
+            const cls = ce.isCutout ? 'cutout' : 'cut';
+            svgParts.push(`<line class="${cls}" x1="${ce.p1.x.toFixed(2)}" y1="${ce.p1.y.toFixed(2)}" x2="${ce.p2.x.toFixed(2)}" y2="${ce.p2.y.toFixed(2)}" />`);
           }
           if (isl.datum) {
             const dx = isl.datum.x, dy = isl.datum.y, r = 3.5;
@@ -2365,9 +2415,9 @@ export function buildTiledPrintHTML(patternData, paper = 'letter', showLabels = 
     <div class="page">
       <div class="tile-hdr">FoamCAD 1:1 — Legend &amp; Notes Sheet (Scale: 100% / Actual Size)</div>
       <svg xmlns="http://www.w3.org/2000/svg" width="${tileW}mm" height="${tileH}mm" viewBox="0 0 ${tileW} ${tileH}">
-        ${renderLegendSVG(15, 15, 140, 50)}
-        <rect x="15" y="75" width="${tileW - 30}" height="${tileH - 95}" rx="2" fill="none" stroke="#cbd5e1" stroke-width="0.4" stroke-dasharray="2 2" />
-        <text class="label" x="20" y="83" font-weight="bold">BUILD NOTES</text>
+        ${renderLegendSVG(15, 15, 140, 58)}
+        <rect x="15" y="80" width="${tileW - 30}" height="${tileH - 100}" rx="2" fill="none" stroke="#cbd5e1" stroke-width="0.4" stroke-dasharray="2 2" />
+        <text class="label" x="20" y="88" font-weight="bold">BUILD NOTES</text>
       </svg>
     </div>`);
 
@@ -2388,6 +2438,7 @@ export function buildTiledPrintHTML(patternData, paper = 'letter', showLabels = 
     .lg-score { color: #0284c7; font-weight: 700; }
     .lg-bevel { color: #d97706; font-weight: 700; }
     .cut { fill: none; stroke: #e11d48; stroke-width: 0.45; }
+    .cutout { fill: none; stroke: #059669; stroke-width: 0.45; stroke-dasharray: 4 1.5 1 1.5; }
     .score { fill: none; stroke: #0284c7; stroke-width: 0.35; stroke-dasharray: 3 2; }
     .bevel { fill: none; stroke: #d97706; stroke-width: 0.35; stroke-dasharray: 1.5 1.5; }
     .ribmark { fill: none; stroke: #a855f7; stroke-width: 0.32; stroke-dasharray: 2.5 1.5; }

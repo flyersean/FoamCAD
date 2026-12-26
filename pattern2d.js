@@ -299,7 +299,7 @@ export class PatternView2D {
         const lx = sx + 15;
         const ly = 15;
         const lw = 140;
-        const lh = 50;
+        const lh = 58;
         ctx.save();
         ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
         ctx.strokeStyle = '#64748b';
@@ -327,32 +327,43 @@ export class PatternView2D {
         ctx.fillStyle = '#fda4af';
         ctx.fillText('100% Through-Cut', lx + 28, ly + 15);
 
-        // 2. 50% Score Fold
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 1.2 / this.cam.zoom;
-        ctx.setLineDash([4 / this.cam.zoom, 2.5 / this.cam.zoom]);
+        // 2. Interior Cutout (Hole)
+        ctx.strokeStyle = '#10b981';
+        ctx.lineWidth = 1.4 / this.cam.zoom;
+        ctx.setLineDash([6 / this.cam.zoom, 2 / this.cam.zoom, 1.5 / this.cam.zoom, 2 / this.cam.zoom]);
         ctx.beginPath();
         ctx.moveTo(lx + 6, ly + 22.5); ctx.lineTo(lx + 24, ly + 22.5);
         ctx.stroke();
         ctx.setLineDash([]);
-        ctx.fillStyle = '#7dd3fc';
-        ctx.fillText('50% Score Fold', lx + 28, ly + 22.5);
+        ctx.fillStyle = '#6ee7b7';
+        ctx.fillText('Interior Cutout (Hole)', lx + 28, ly + 22.5);
 
-        // 3. 45° Bevel / V-Groove
+        // 3. 50% Score Fold
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 1.2 / this.cam.zoom;
+        ctx.setLineDash([4 / this.cam.zoom, 2.5 / this.cam.zoom]);
+        ctx.beginPath();
+        ctx.moveTo(lx + 6, ly + 30); ctx.lineTo(lx + 24, ly + 30);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#7dd3fc';
+        ctx.fillText('50% Score Fold', lx + 28, ly + 30);
+
+        // 4. 45° Bevel / V-Groove
         ctx.fillStyle = 'rgba(245, 158, 11, 0.35)';
-        ctx.fillRect(lx + 6, ly + 28, 18, 4.5);
+        ctx.fillRect(lx + 6, ly + 35.5, 18, 4.5);
         ctx.strokeStyle = '#f59e0b';
         ctx.lineWidth = 0.8 / this.cam.zoom;
         ctx.setLineDash([2 / this.cam.zoom, 2 / this.cam.zoom]);
-        ctx.strokeRect(lx + 6, ly + 28, 18, 4.5);
+        ctx.strokeRect(lx + 6, ly + 35.5, 18, 4.5);
         ctx.setLineDash([]);
         ctx.fillStyle = '#fbbf24';
-        ctx.fillText('45° Bevel / V-Groove', lx + 28, ly + 30.2);
+        ctx.fillText('45° Bevel / V-Groove', lx + 28, ly + 37.7);
 
-        // 4. 100 mm Scale Check
+        // 5. 100 mm Scale Check
         const barX1 = lx + 10;
         const barX2 = lx + 110;
-        const barY = ly + 43;
+        const barY = ly + 51;
         ctx.strokeStyle = '#cbd5e1';
         ctx.lineWidth = 1 / this.cam.zoom;
         ctx.beginPath();
@@ -500,15 +511,33 @@ export class PatternView2D {
         ctx.restore();
       }
 
-      // Outer Cut Lines
+      // Outer Cut Lines & Interior Hole Cutout Lines
       ctx.beginPath();
+      let hasCutouts = false;
       for (const ce of isl.cutEdges) {
+        if (ce.isCutout) { hasCutouts = true; continue; }
         ctx.moveTo(ce.p1.x, ce.p1.y);
         ctx.lineTo(ce.p2.x, ce.p2.y);
       }
       ctx.strokeStyle = isSel ? '#fb7185' : '#f43f5e';
       ctx.lineWidth = (isSel ? 2.4 : 1.7) / this.cam.zoom;
       ctx.stroke();
+
+      if (hasCutouts) {
+        ctx.save();
+        ctx.beginPath();
+        for (const ce of isl.cutEdges) {
+          if (!ce.isCutout) continue;
+          ctx.moveTo(ce.p1.x, ce.p1.y);
+          ctx.lineTo(ce.p2.x, ce.p2.y);
+        }
+        ctx.strokeStyle = '#10b981';
+        ctx.lineWidth = (isSel ? 2.2 : 1.7) / this.cam.zoom;
+        ctx.setLineDash([6 / this.cam.zoom, 2 / this.cam.zoom, 1.5 / this.cam.zoom, 2 / this.cam.zoom]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
 
       // Rib Datum Mark (vertical center at thickest point)
       if (isl.datum) {
