@@ -283,6 +283,128 @@ function detectFlatPlateFaces(part, foamThickness) {
 }
 
 /**
+ * Detect if a part is a bent/dihedral solidified single-layer foam shell
+ * (two parallel offset skins ~foamThickness apart, connected by thin perimeter rim quads).
+ * Returns a Set of face indices to KEEP (one skin only), or null if it's a true hollow 3D part.
+ */
+function detectSolidifiedShellFaces(part, foamThickness) {
+  if (!part.verts || !part.faces || part.faces.length < 4) return null;
+  const nFaces = part.faces.length;
+  const areas = new Array(nFaces);
+  const normals = new Array(nFaces);
+  const centroids = new Array(nFaces);
+  const minEdgeLens = new Array(nFaces);
+
+  for (let fi = 0; fi < nFaces; fi++) {
+    const f = part.faces[fi];
+    if (!f || f.length < 3) {
+      areas[fi] = 0;
+      normals[fi] = { x: 0, y: 0, z: 0 };
+      centroids[fi] = [0, 0, 0];
+      minEdgeLens[fi] = Infinity;
+      continue;
+    }
+    areas[fi] = computeFaceArea3D(part, fi);
+    normals[fi] = computeFaceNormalVec(part, fi);
+    let cx = 0, cy = 0, cz = 0, minE = Infinity;
+    for (let i = 0; i < f.length; i++) {
+      const p1 = part.verts[f[i]];
+      const p2 = part.verts[f[(i + 1) % f.length]];
+      cx += p1[0]; cy += p1[1]; cz += p1[2];
+      const el = Math.hypot(p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]);
+      if (el < minE) minE = el;
+    }
+    centroids[fi] = [cx / f.length, cy / f.length, cz / f.length];
+    minEdgeLens[fi] = minE;
+  }
+
+  const tMin = foamThickness * 0.55;
+  const tMax = foamThickness * 1.55;
+
+  // Pair each face with its opposite-side twin ~foamThickness away
+  const pairOf = new Int32Array(nFaces).fill(-1);
+  for (let i = 0; i < nFaces; i++) {
+    if (pairOf[i] !== -1 || areas[i] <= 1e-3) continue;
+    const ni = normals[i], ci = centroids[i];
+    let bestJ = -1, bestScore = Infinity;
+    for (let j = i + 1; j < nFaces; j++) {
+      if (pairOf[j] !== -1 || areas[j] <= 1e-3) continue;
+      if (part.faces[i].length !== part.faces[j].length) continue;
+      const areaRatio = areas[i] / areas[j];
+      if (areaRatio < 0.8 || areaRatio > 1.25) continue;
+      const nj = normals[j];
+      const dot = ni.x * nj.x + ni.y * nj.y + ni.z * nj.z;
+      if (dot > -0.92) continue;
+      const cj = centroids[j];
+      const dx = cj[0] - ci[0], dy = cj[1] - ci[1], dz = cj[2] - ci[2];
+      const normalDist = Math.abs(dx * ni.x + dy * ni.y + dz * ni.z);
+      if (normalDist < tMin || normalDist > tMax) continue;
+      const totalDistSq = dx * dx + dy * dy + dz * dz;
+      const lateralDist = Math.sqrt(Math.max(0, totalDistSq - normalDist * normalDist));
+      if (lateralDist > Math.max(foamThickness * 1.5, 6)) continue;
+      const score = Math.abs(normalDist - foamThickness) + lateralDist;
+      if (score < bestScore) { bestScore = score; bestJ = j; }
+    }
+    if (bestJ !== -1) {
+      pairOf[i] = bestJ;
+      pairOf[bestJ] = i;
+    }
+  }
+
+  let pairedArea = 0, rimArea = 0, otherArea = 0, pairedCount = 0;
+  for (let fi = 0; fi < nFaces; fi++) {
+    if (areas[fi] <= 1e-3) continue;
+    if (pairOf[fi] !== -1) {
+      pairedArea += areas[fi];
+      pairedCount++;
+    } else if (part.faces[fi].length === 4 && minEdgeLens[fi] >= tMin && minEdgeLens[fi] <= tMax) {
+      rimArea += areas[fi];
+    } else {
+      otherArea += areas[fi];
+    }
+  }
+
+  // Must have paired skin faces, and almost no non-rim unpaired faces
+  if (pairedCount < 2 || pairedArea <= 1e-3 || otherArea > pairedArea * 0.08) return null;
+
+  // Partition paired faces into Side A and Side B using skin-edge adjacency
+  const edgeMap = buildPartAdjacency(part);
+  const side = new Int8Array(nFaces); // 0 = unassigned, 1 = keep, -1 = drop
+  for (let start = 0; start < nFaces; start++) {
+    if (pairOf[start] === -1 || side[start] !== 0) continue;
+    // Prefer keeping the upward/outward-facing side (+Y, then +Z, then +X)
+    const twin = pairOf[start];
+    const ns = normals[start], nt = normals[twin];
+    const scoreS = ns.y * 4 + ns.z * 2 + ns.x;
+    const scoreT = nt.y * 4 + nt.z * 2 + nt.x;
+    const seed = scoreS >= scoreT ? start : twin;
+    side[seed] = 1;
+    side[pairOf[seed]] = -1;
+    const queue = [seed];
+    while (queue.length > 0) {
+      const cur = queue.shift();
+      const f = part.faces[cur];
+      for (let i = 0; i < f.length; i++) {
+        const k = edgeKey(f[i], f[(i + 1) % f.length]);
+        const adj = edgeMap.get(k) || [];
+        for (const nb of adj) {
+          if (nb.fi === cur || pairOf[nb.fi] === -1 || side[nb.fi] !== 0) continue;
+          side[nb.fi] = 1;
+          side[pairOf[nb.fi]] = -1;
+          queue.push(nb.fi);
+        }
+      }
+    }
+  }
+
+  const keepSet = new Set();
+  for (let fi = 0; fi < nFaces; fi++) {
+    if (side[fi] === 1) keepSet.add(fi);
+  }
+  return keepSet.size > 0 ? keepSet : null;
+}
+
+/**
  * Classify a fold edge for Dollar Tree Foamboard construction.
  */
 function classifyFoldEdge(angleDeg, foamThickness) {
@@ -798,6 +920,17 @@ function unwrapSinglePart(part, options) {
     }
 
     return [finalizeIsland(part, placed, coplanarMap, 0, [], cutterCaches)];
+  }
+
+  // 1b. Bent/dihedral solidified single-layer foam shell (e.g., solidified dihedral wing/tail/sweep):
+  // keep only one skin so we don't unfold both sides + 5 mm perimeter rim quads.
+  const shellKeep = detectSolidifiedShellFaces(part, foamThickness);
+  if (shellKeep && shellKeep.size > 0 && shellKeep.size < part.faces.length) {
+    const filteredPart = {
+      ...part,
+      faces: part.faces.map((f, fi) => (shellKeep.has(fi) ? f : []))
+    };
+    return unwrapSinglePart(filteredPart, options);
   }
 
   const seamSet = new Set(part.seams || []);

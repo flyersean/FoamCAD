@@ -34,6 +34,7 @@ import {
   buildMirroredGhostPart,
   slicePartForMirror,
   duplicateAndMirrorPart,
+  splitPartOnMirrorPlane,
   clampPartToMirrorSide,
   alignToMirrorPlane,
   combineParts,
@@ -1070,6 +1071,8 @@ function rebuildUI() {
   document.getElementById('btn-start-mirror').disabled = !active || isMir;
   const dupMirBtn = document.getElementById('btn-dup-mirror');
   if (dupMirBtn) dupMirBtn.disabled = !active || isMir || !!active.isRefImage;
+  const splitMirBtn = document.getElementById('btn-split-mirror');
+  if (splitMirBtn) splitMirBtn.disabled = !active || !!active.isRefImage;
   document.getElementById('btn-align-seam').disabled = !isMir;
   document.getElementById('btn-apply-mirror').disabled = !isMir;
   document.getElementById('btn-cancel-mirror').disabled = !isMir;
@@ -2992,6 +2995,33 @@ document.getElementById('btn-dup-mirror').addEventListener('click', () => {
   rebuildAll();
   const planeLabel = planeMode === 'world' ? 'World 0' : 'Object Center';
   setStatus(`Duplicated & mirrored ${created.length} object${created.length === 1 ? '' : 's'} across ${axis.toUpperCase()} (${planeLabel}).`);
+});
+
+document.getElementById('btn-split-mirror').addEventListener('click', () => {
+  commitTransformIfDirty();
+  if (state.faceOp) cancelFaceOp();
+  if (state.rotOp) cancelRotOp();
+  const part = getActivePart();
+  if (!part || part.isRefImage) return;
+  const axis = document.getElementById('mirror-axis').value;
+  const planeMode = document.getElementById('mirror-plane')?.value || 'world';
+  pushUndo();
+  const other = splitPartOnMirrorPlane(part, axis, planeMode);
+  if (!other) {
+    setStatus(`Object does not cross the ${axis.toUpperCase()} mirror plane (${planeMode === 'world' ? 'World 0' : 'Object Center'}).`);
+    return;
+  }
+  state.mirrorBackups.delete(part.id);
+  const idx = state.parts.findIndex(p => p.id === part.id);
+  if (idx >= 0) state.parts.splice(idx + 1, 0, other);
+  else state.parts.push(other);
+  state.selectedPartIds = new Set([part.id, other.id]);
+  state.activePartId = part.id;
+  state.selectedFaces.clear();
+  state.selectedEdges.clear();
+  state.selectedVerts.clear();
+  rebuildAll();
+  setStatus(`Split into 2 objects: "${part.name}" and "${other.name}".`);
 });
 
 document.getElementById('btn-align-seam').addEventListener('click', () => {
