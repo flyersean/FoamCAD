@@ -11,10 +11,10 @@ FoamCAD combines a precision slider-driven low-poly 3D modeler with an automatic
 ## Key Features
 
 - **3D Low-Poly Aircraft Modeling**
-  - Object, Vertex, Edge, Face, **Quad-Ring Loop Cut**, **Smooth Modifier (`〰 Smooth`)**, Knife (with loose edge creation), Bevel, Extrude, Mirror, and Measure tools.
+  - Object, Vertex, Edge, Face, **Quad-Ring Loop Cut**, **Smooth Modifier (`〰 Smooth`)**, **Solidify to Foam**, Knife (with loose edge creation & **Lock Plane**), Draw/Line (with **Lock Plane**), Bevel, Extrude, **Mirror Mode** (World 0 / Obj Center, **Dup & Mirror**, **Split**), and Measure tools.
   - **Selection Tools (`Select ▾`)**: SketchUp-style **Box Select (`S`)** (drag Left→Right for crossing/touching, Right→Left for fully enclosed), **Select All**, and **Select None**.
   - **Primitives Library (`⬡ Save Prim` & `File ▾ → Manage Primitives…`)**: Save any object(s) as reusable primitives, load `.obj`/`.stl`/`.smod` models as primitives, and toggle Display or Delete on both default and custom primitives.
-  - Grouped topbar menus with sticky open/close, **Transform Shortcuts** (`Ctrl+X/Y/Z` Move, `Tab+A/X/Y/Z` Scale), camera view hotkeys (`7`/`8`/`9`/`0`), and an in-app **Keyboard Shortcuts** modal (`?` or `Docs ▾`).
+  - Grouped topbar menus (`File ▾` with **New Project**, `View ▾` with **Grid** and **Axis Markers** toggles), toolbar **`✓ Apply`** button with step-by-step **Undo**, **Transform Shortcuts** (`Ctrl+X/Y/Z` Move, `Tab+A/X/Y/Z` Scale), camera view hotkeys (`7`/`8`/`9`/`0`), and an in-app **Keyboard Shortcuts** modal (`?` or `Docs ▾`).
   - Multi-object selection with shared-centroid Move and Scale transforms.
   - **Reference Image Objects** for tracing 3-view blueprints: added directly to the sidebar **Objects** list (sidebar-only selection so they never block 3D picking), with full **Transform** sliders (Move, Scale, Rotate), **Inspector** controls (Name, Center, Opacity, 2-Pt Scale calibration), **Duplicate** for reusing a single 3-view image across Top/Side/Front views, and one-click visibility toggles.
   - Built-in Starter Presets (Trainer, Flying Wing, Warbird, etc.) and `.smod` / `.obj` / `.stl` import & export.
@@ -26,7 +26,8 @@ FoamCAD combines a precision slider-driven low-poly 3D modeler with an automatic
   - Generates inset ribs (Left & Right root ribs, intermediate ribs, tip ribs) that survive mesh edits, complete with **vertical-center datum marks** at the thickest point and **rib location marks** projected onto the 2D wing skins.
   - Generate live single-face **3D Rib Objects** and slide them along the wing span with the **Rib Location** tool (with optional L/R Mirror toggle).
 - **2D Pattern Unwrapper & Polygon Sheet Nester**
-  - Automatically separates **Wing Tip** caps and labels them (`Wing Tip (R)` / `Wing Tip (L)`).
+  - Automatically separates **Wing Tip** caps (`Wing Tip (R)` / `Wing Tip (L)`), auto-seams symmetric wing roots, and unwraps flat/bent **Solidified Foam** shells as clean single-layer pieces.
+  - **3D-to-2D Pattern Cutouts & `P` (Pattern) Toggle**: Intersecting 3D parts automatically project cutout outlines onto 2D sheets; toggle **`P`** off on any object to exclude it from the sheets while still drawing its cutouts on other parts.
   - 2D polygon occupancy-grid nesting optimizes for **avoiding unnecessary cuts**, **fewest foamboard sheets**, and **aligning long straight edges to sheet edges**.
   - Dedicated **Legend & Notes Sheet** with cut/fold/bevel line key and 100 mm 1:1 scale check.
   - Export to **SVG**, **DXF** (with `CUT`, `FOLD`, `BEVEL`, `RIB_MARK`, and `DATUM` layers), or **1:1 Tiled A4/Letter Print**.

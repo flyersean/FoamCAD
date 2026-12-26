@@ -40,15 +40,15 @@ FoamCAD is divided into four main areas:
 
 - **Top Toolbar:**
   - **View Switcher:** Toggle between **3D Model** (designing your aircraft) and **2D Pattern** (viewing and printing flat foamboard sheets).
-  - **File ▾ Menu:** Save/Open FoamCAD `.smod` project files, Import/Export `.obj` and `.stl` 3D files, and manage saved custom stamps.
+  - **File ▾ Menu:** Start a **📄 New Project**, Save/Open FoamCAD `.smod` project files, Import/Export `.obj` and `.stl` 3D files, and manage saved custom stamps/primitives.
   - **Selection & Modeling Modes:** `Object`, `Face`, `Edge` (`⟳ Loop`, `◪ Fill`), `Vertex`, `⌖ Align`, `✂ Knife`, `╱ Draw`, `🖌 Paint`, `📏 Measure`, and `✕ Delete`.
   - **Snapping Controls:** `Grid` (with millimeter step size), `Face`, `Intersect`, and `Midpoint`.
-  - **Camera & Display:** `→ Ortho` / `→ Persp`, `3D`, `Top`, `Front`, `Side`, `⊥ Face`, `◩ Solid`, and `◫ X-Ray`.
-  - **Utilities:** Undo (`↶`), Redo (`↷`), Light/Dark Theme toggle, and `📖 Docs` (opens this guide).
+  - **Camera & Display (`View ▾`):** `→ Ortho` / `→ Persp`, `3D`, `Top`, `Front`, `Side`, `⊥ Face`, `◩ Solid`, `◫ X-Ray`, **Grid** toggle, and **✛ Axis Markers** toggle.
+  - **Utilities:** Undo (`↶`), Redo (`↷`), **`✓ Apply`** (commits the active preview/tool or saves an Undo checkpoint), Light/Dark Theme toggle, and `📖 Docs` (opens this guide).
 - **Left Panel:**
   - **Starter Presets:** One-click starter aircraft (`✈ Trainer`, `△ Flying Wing`, `⬡ Warbird Fuse`) and the **📐 Wing Builder** button.
   - **Primitives:** Basic 3D building blocks (`Box`, `Cylinder`, `Wedge`, `Nose Cone`, `Fuselage`, `Wing`, `P-47`).
-  - **Groups / Parts List:** Every separate piece of your model is listed here. You can select, rename, duplicate, hide/show, change color, delete, **+ Combine**, or **✂ Split** parts.
+  - **Groups / Parts List:** Every separate piece of your model is listed here. You can select, rename, duplicate, hide/show, toggle **`P`** (include in 2D Pattern vs. Cutout-Only), change color, delete, **+ Combine**, or **✂ Split** parts.
   - **Mirror Mode:** Edit one half of a symmetrical part while the other half updates automatically.
   - **Reference Images:** Load 3-view blueprints into the 3D scene to trace over.
 - **Center Viewport:** Your main interactive 3D workspace (or 2D pattern sheet viewer when in **2D Pattern** mode). A status bar at the top shows helpful hints, a badge in the top-right shows **Perspective** vs **Orthographic**, and the bottom bar shows live selection and snap readouts.
@@ -110,10 +110,11 @@ At the top of the Right Panel, choose how fine or coarse you want the sliders to
 - **Fine:** `0.25 mm` steps (`±40 mm` range) — precise adjustments.
 - **Ultra:** `0.1 mm` steps (`±15 mm` range) — tiny fine-tuning.
 
-### Live Preview & Apply / Cancel
+### Live Preview, Apply & Step-by-Step Undo
 Whenever you drag a **Move**, **Scale**, **Rotate**, or **Face** slider, you see a live preview in 3D.
-- Click **Apply** to keep the change (and save an Undo step).
+- Click **Apply** (or **`✓ Apply`** in the top toolbar) to keep the change and save an Undo step. Clicking **`✓ Apply`** when no preview is active saves an explicit Undo checkpoint.
 - Click **Cancel** to snap back to where you started.
+- **Undo (`↶` / `Ctrl+Shift+Z`)** steps back one action at a time: if you are placing **Knife** or **Draw** points, it removes just the last clicked point; if a live preview is active, it cancels just that preview; otherwise it pops one committed step from the Undo stack.
 
 ### Transforming Multiple Objects at Once
 In **Object (`1`)** mode, if you `Shift+Click` to select two or more parts:
@@ -161,6 +162,11 @@ Both tools let you click points in 3D using the same snapping system. The differ
   - **Cut across faces (2+ points):** Click across edges or faces of the active part and press `Enter` (or **Apply Cut**) to slice those faces cleanly along your line.
   - **Add new geometry:** If your points don't cross existing faces, pressing `Enter` adds a new vertex (1 pt), edge (2 pts), or face (3+ pts) directly into the active part.
 
+- **Lock Plane Mode (Draw & Knife):** Enable **Lock Plane** in the Line Tool or Knife Tool panel and pick **Auto (View)**, **Top (XZ / Y)**, **Side (XY / Z)**, or **Front (YZ / X)**. Once you place the first point, every subsequent click and snap is projected onto that flat plane passing through your first point — preventing twisted faces while still letting you turn Lock Plane off when you want to draw tilted planes.
+
+### Solidify to Foam
+Select a flat or bent single-layer sheet object and use **Solidify to Foam** to give it real 3D foamboard thickness (using your current Foam Thickness setting, e.g., `5 mm`). FoamCAD's 2D unwrapper automatically recognizes flat, tilted, and bent solidified foam shells and unfolds them cleanly as single-layer foam pieces without duplicating skins or edge strips.
+
 ### Push/Pull, Extrude & Inset
 In **Face (`2`)** mode, select one or more faces and use the Right Panel:
 - **Push / Pull:** Moves the selected face inward or outward while stretching its connected side walls.
@@ -178,11 +184,13 @@ In **Face (`2`)** mode, select a flat face and open **Stamp Shape on Face** in t
 3. Give it a name and click **OK**. It is now available in the **Stamp Shape → Preset** dropdown (and saved inside `.smod` project files).
 4. To view or delete saved stamps later, open **File ▾ → ★ Manage Stamps…**.
 
-### Mirror Mode
+### Mirror Mode, Dup & Mirror, and Split
 Building a symmetrical fuselage or wing is much faster when you only edit one side:
-1. Select your part and pick the symmetry axis (`Z`, `X`, or `Y`) under **Mirror Mode** in the Left Panel.
+1. Select your part, pick the symmetry axis (`Z`, `X`, or `Y`), and choose the **Mirror Plane** (**`World 0`** or **`Obj Center`**) under **Mirror Mode** in the Left Panel.
 2. Click **Mirror** to split the part and display a live transparent reflection of the opposite half.
 3. Edit one half normally. Click **Align Seam** if any centerline corners drift off the center plane, and click **Finish / Apply** when done.
+4. **Dup & Mirror:** Creates a mirrored duplicate of the selected part across the chosen mirror axis and plane.
+5. **Split:** Separates the two sides along the mirror plane into two independent objects (`(R)` / `(L)`, `(F)` / `(B)`, or `(T)` / `(B)`). Works both inside Mirror Mode (converting the live half and ghost half into two separate parts) and outside Mirror Mode (slicing any object that crosses the mirror plane).
 
 ### Booleans (CSG)
 Select two overlapping parts and use the **Booleans** panel to:
@@ -288,11 +296,14 @@ FoamCAD's 2D polygon packer arranges your parts automatically using three priori
 2. **Fewest Sheets Possible:** Uses true 2D polygon nesting (not just bounding boxes), so smaller parts like ribs and stabilizers nest neatly into the empty space around L-shaped or curved fuselage skins.
 3. **Align Straight Edges to Sheet Edges:** Parts with long straight edges are automatically rotated and snapped flush against the outer border of the foamboard sheet to save you extra cuts.
 
-### Automatic Wing Details on the Plans
-- **Left & Right Root Ribs:** Symmetric wings automatically include both **Root Rib (R)** and **Root Rib (L)**.
+### Automatic Wing Details, Cutouts & Pattern Toggle (`P`)
+- **Left & Right Root Ribs & Auto-Seam:** Symmetric wings automatically seam along the root centerline for clean half-wing unwrapping and include both **Root Rib (R)** and **Root Rib (L)**.
 - **Separate Wing Tips:** Wing tip caps are automatically separated from the wing skins and clearly labeled **`Wing Tip (R)`** and **`Wing Tip (L)`** (or **`Wing Tip`** on single-sided wings).
 - **Rib Location Marks:** Dashed purple lines are drawn directly onto the unfolded wing skins showing the exact line where each rib glues in.
 - **Rib Datum Marks:** Every rib includes a green crosshair + circle datum mark located at the **vertical center of its thickest point** — ideal for aligning a spar or lining up ribs on a building board.
+- **3D-to-2D Pattern Cutouts & `P` (Pattern) Toggle:** When two 3D parts intersect (such as a wing passing through a fuselage, or a spar passing through ribs), FoamCAD automatically projects the intersection cutout onto the 2D pattern. Each object in the **Groups / Parts** list has a **`P`** toggle:
+  - **Active (green `P`, default):** The part is unwrapped onto the 2D sheet as usual.
+  - **Inactive (dimmed `P`):** Marks the part as **Cutout-Only** — it is excluded from the 2D pattern sheets, while still projecting its cutout openings onto every other part it intersects.
 
 ### Reading the Plan Lines & Legend Sheet
 FoamCAD automatically appends a dedicated **Legend & Notes Sheet** after your part sheets so you always have a clear key (and a reserved area for build notes):
@@ -341,7 +352,8 @@ The **3D Paint** tool lets you draw directly onto your 3D aircraft — and **eve
 
 Open the **File ▾** menu in the top toolbar for all project and file operations:
 
-- **💾 Save (`Ctrl+S`) / 📂 Open (`.smod`):** FoamCAD's native project format. Saves everything losslessly: all parts, colors, wing definitions, live 3D rib metadata, loose reference points/edges, mirror settings, UV seams, 3D painted artwork, and your custom stamps.
+- **📄 New Project:** Clears the current scene, selections, active tool previews, paint/textures, and undo history (with a confirmation prompt if the scene has parts).
+- **💾 Save (`Ctrl+S`) / 📂 Open (`.smod`):** FoamCAD's native project format. Saves everything losslessly: all parts, colors, `P` (Pattern / Cutout-Only) flags, wing definitions, live 3D rib metadata, loose reference points/edges, mirror settings, UV seams, 3D painted artwork, and your custom stamps.
 - **⬇ Export / ⬆ Import OBJ (`.obj`):** Standard 3D mesh format with named parts and UV coordinates for sharing with Blender or other 3D apps.
 - **⬇ Export / ⬆ Import STL (`.stl`):** Standard 3D printing format (binary export, binary/ASCII import).
 
