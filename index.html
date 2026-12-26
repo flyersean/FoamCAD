@@ -562,6 +562,17 @@
             <span class="op-pill" id="knife-status"></span>
           </div>
           <p class="hint">Click an edge or vertex, then across a face to another edge/vertex. Press Enter or Apply to cut.</p>
+          <div class="row-inline" style="margin-bottom:6px;">
+            <label class="chk" title="Confine all knife points after the first point to a single flat plane">
+              <input type="checkbox" id="knife-plane-lock" /> Lock Plane
+            </label>
+            <select id="knife-plane-axis" title="Which plane to lock to after placing the first point">
+              <option value="auto" selected>Auto (View)</option>
+              <option value="xz">Top (XZ / Y)</option>
+              <option value="xy">Side (XY / Z)</option>
+              <option value="yz">Front (YZ / X)</option>
+            </select>
+          </div>
           <div class="btn-row">
             <button class="mini-btn ok" id="btn-knife-apply" disabled>Apply Cut</button>
             <button class="mini-btn" id="btn-knife-undo" disabled>Undo Pt</button>

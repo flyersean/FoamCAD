@@ -1828,17 +1828,20 @@ function getSnappedPoint(event) {
   const snapVert = document.getElementById('snap-vert').checked;
   const snapMid = document.getElementById('snap-mid')?.checked ?? false;
 
-  // Optional single-plane lock for Line Tool (active after first point is placed)
+  // Optional single-plane lock for Line Tool or Knife Tool (active after first point is placed)
   let lockPlaneAxis = null; // 'x' | 'y' | 'z' (the coordinate held constant)
   let lockPlaneVal = 0;
   let lockPlaneObj = null;
   let lockPlaneTag = '';
-  const planeLockOn = state.mode === 'line'
+  const lineLockOn = state.mode === 'line'
     && state.linePoints.length >= 1
     && !!document.getElementById('line-plane-lock')?.checked;
-  if (planeLockOn) {
-    const p0 = state.linePoints[0];
-    let mode = document.getElementById('line-plane-axis')?.value || 'auto';
+  const knifeLockOn = state.mode === 'knife'
+    && state.knifePoints.length >= 1
+    && !!document.getElementById('knife-plane-lock')?.checked;
+  if (lineLockOn || knifeLockOn) {
+    const p0 = lineLockOn ? state.linePoints[0] : state.knifePoints[0].pos;
+    let mode = document.getElementById(lineLockOn ? 'line-plane-axis' : 'knife-plane-axis')?.value || 'auto';
     if (mode === 'auto') {
       const dir = new THREE.Vector3();
       camera.getWorldDirection(dir);
@@ -3828,6 +3831,36 @@ function getKnifeSnapPoint(e) {
   const snapGrid = document.getElementById('snap-grid').checked;
   const gridStep = Math.max(1, parseFloat(document.getElementById('grid-step').value) || 10);
 
+  // Optional single-plane lock for Knife Tool (active after first point is placed)
+  let lockAxIdx = -1; // 0=x, 1=y, 2=z
+  let lockPlaneVal = 0;
+  let lockPlaneTag = '';
+  if (state.knifePoints.length >= 1 && !!document.getElementById('knife-plane-lock')?.checked) {
+    const p0 = state.knifePoints[0].pos;
+    let mode = document.getElementById('knife-plane-axis')?.value || 'auto';
+    if (mode === 'auto') {
+      const dir = new THREE.Vector3();
+      camera.getWorldDirection(dir);
+      const ax = Math.abs(dir.x), ay = Math.abs(dir.y), az = Math.abs(dir.z);
+      if (ay >= ax && ay >= az) mode = 'xz';
+      else if (az >= ax && az >= ay) mode = 'xy';
+      else mode = 'yz';
+    }
+    if (mode === 'xz') {
+      lockAxIdx = 1; lockPlaneVal = p0[1]; lockPlaneTag = ` · Plane XZ (Y=${p0[1].toFixed(1)})`;
+    } else if (mode === 'xy') {
+      lockAxIdx = 2; lockPlaneVal = p0[2]; lockPlaneTag = ` · Plane XY (Z=${p0[2].toFixed(1)})`;
+    } else {
+      lockAxIdx = 0; lockPlaneVal = p0[0]; lockPlaneTag = ` · Plane YZ (X=${p0[0].toFixed(1)})`;
+    }
+  }
+  const applyKnifeLock = (pos) => {
+    if (lockAxIdx < 0) return pos;
+    const out = [pos[0], pos[1], pos[2]];
+    out[lockAxIdx] = lockPlaneVal;
+    return out;
+  };
+
   const activeEntries = pickMeshes.filter(pm => pm.partId === part.id);
   const hits = raycaster.intersectObjects(activeEntries.map(pm => pm.mesh), false);
   const hit = hits.length > 0 ? hits[0] : null;
@@ -3872,8 +3905,9 @@ function getKnifeSnapPoint(e) {
       }
     }
     if (bestPos) {
+      bestPos = applyKnifeLock(bestPos);
       document.getElementById('snap-indicator').textContent =
-        `Knife: ${bestKind} (${bestPos[0].toFixed(1)}, ${bestPos[1].toFixed(1)}, ${bestPos[2].toFixed(1)})`;
+        `Knife: ${bestKind}${lockPlaneTag} (${bestPos[0].toFixed(1)}, ${bestPos[1].toFixed(1)}, ${bestPos[2].toFixed(1)})`;
       return { pos: bestPos, faceIdx: fi, kind: bestKind };
     }
   }
@@ -3901,8 +3935,16 @@ function getKnifeSnapPoint(e) {
       if (lenSq < 1e-10) continue;
       let t = ((p[0] - a[0]) * abx + (p[1] - a[1]) * aby + (p[2] - a[2]) * abz) / lenSq;
       t = Math.max(0, Math.min(1, t));
+      // If plane lock is active and this edge crosses the locked plane, snap to the exact plane-edge intersection
+      if (lockAxIdx >= 0) {
+        const denom = b[lockAxIdx] - a[lockAxIdx];
+        if (Math.abs(denom) > 1e-6) {
+          const tPlane = (lockPlaneVal - a[lockAxIdx]) / denom;
+          if (tPlane >= 0 && tPlane <= 1) t = tPlane;
+        }
+      }
       // Slight magnetic snap to exact midpoint
-      if (snapMid && Math.abs(t - 0.5) < 0.08) t = 0.5;
+      if (snapMid && lockAxIdx < 0 && Math.abs(t - 0.5) < 0.08) t = 0.5;
       const qx = a[0] + abx * t, qy = a[1] + aby * t, qz = a[2] + abz * t;
       const d = Math.hypot(p[0] - qx, p[1] - qy, p[2] - qz);
       if (d < bestED) {
@@ -3923,8 +3965,10 @@ function getKnifeSnapPoint(e) {
     kind = `Face + Grid ${gridStep}mm`;
   }
 
+  bestPos = applyKnifeLock(bestPos);
+
   document.getElementById('snap-indicator').textContent =
-    `Knife: ${kind} (${bestPos[0].toFixed(1)}, ${bestPos[1].toFixed(1)}, ${bestPos[2].toFixed(1)})`;
+    `Knife: ${kind}${lockPlaneTag} (${bestPos[0].toFixed(1)}, ${bestPos[1].toFixed(1)}, ${bestPos[2].toFixed(1)})`;
   return { pos: bestPos, faceIdx: fi, kind };
 }
 
