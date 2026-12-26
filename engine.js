@@ -42,6 +42,7 @@ export function clonePart(p) {
     id: p.id,
     name: p.name,
     visible: p.visible,
+    cutoutOnly: !!p.cutoutOnly,
     color: p.color,
     drawnFromTop: !!p.drawnFromTop,
     mirror: { ...p.mirror },
@@ -597,6 +598,97 @@ export function extrudeFace(part, fi, dist) {
   }
   // Replace original face with extruded cap
   part.faces[fi] = newIndices;
+  return part;
+}
+
+/**
+ * Solidify a set of faces (or the whole part if faceIndices is empty/null)
+ * into a watertight single-layer foam solid of `thickness` mm, centered at
+ * mid-thickness (±thickness/2 along averaged vertex normals).
+ */
+export function solidifyToFoam(part, thickness = 5, faceIndices = null) {
+  const t = Math.abs(Number(thickness) || 0);
+  if (t < 1e-4 || !part || !part.faces || part.faces.length === 0) return part;
+
+  const targetFaces = (Array.isArray(faceIndices) && faceIndices.length > 0)
+    ? [...new Set(faceIndices)].filter(fi => fi >= 0 && fi < part.faces.length && part.faces[fi]?.length >= 3)
+    : part.faces.map((_, i) => i).filter(fi => part.faces[fi]?.length >= 3);
+  if (targetFaces.length === 0) return part;
+
+  const half = t * 0.5;
+  const targetSet = new Set(targetFaces);
+
+  // Accumulate area-weighted vertex normals across the target faces
+  const vNorm = new Map();
+  for (const fi of targetFaces) {
+    const f = part.faces[fi];
+    const n = computeFaceNormal(part, fi);
+    for (const vi of f) {
+      let acc = vNorm.get(vi);
+      if (!acc) { acc = [0, 0, 0]; vNorm.set(vi, acc); }
+      acc[0] += n[0]; acc[1] += n[1]; acc[2] += n[2];
+    }
+  }
+  for (const [vi, acc] of vNorm.entries()) {
+    const len = Math.hypot(acc[0], acc[1], acc[2]);
+    if (len > 1e-8) {
+      acc[0] /= len; acc[1] /= len; acc[2] /= len;
+    } else {
+      acc[0] = 0; acc[1] = 1; acc[2] = 0;
+    }
+  }
+
+  // Create top (+half) and bottom (-half) vertices for every referenced vertex
+  const topMap = new Map();
+  const botMap = new Map();
+  for (const [vi, n] of vNorm.entries()) {
+    const v = part.verts[vi];
+    const ti = part.verts.length;
+    part.verts.push([v[0] + n[0] * half, v[1] + n[1] * half, v[2] + n[2] * half]);
+    topMap.set(vi, ti);
+    const bi = part.verts.length;
+    part.verts.push([v[0] - n[0] * half, v[1] - n[1] * half, v[2] - n[2] * half]);
+    botMap.set(vi, bi);
+  }
+
+  // Count directed edges among target faces to find boundary edges
+  const edgeCounts = new Map();
+  for (const fi of targetFaces) {
+    const f = part.faces[fi];
+    for (let i = 0; i < f.length; i++) {
+      const a = f[i];
+      const b = f[(i + 1) % f.length];
+      const key = a < b ? `${a}_${b}` : `${b}_${a}`;
+      const rec = edgeCounts.get(key);
+      if (rec) {
+        rec.count++;
+      } else {
+        edgeCounts.set(key, { a, b, count: 1 });
+      }
+    }
+  }
+
+  const newFaces = [];
+  // Keep untouched faces if partial selection
+  for (let fi = 0; fi < part.faces.length; fi++) {
+    if (!targetSet.has(fi)) newFaces.push(part.faces[fi]);
+  }
+  // Top faces (same winding) & bottom faces (reversed winding)
+  for (const fi of targetFaces) {
+    const f = part.faces[fi];
+    newFaces.push(f.map(vi => topMap.get(vi)));
+    newFaces.push([...f].reverse().map(vi => botMap.get(vi)));
+  }
+  // Side wall quads along boundary edges (outward winding: bot[a], bot[b], top[b], top[a])
+  for (const { a, b, count } of edgeCounts.values()) {
+    if (count === 1) {
+      newFaces.push([botMap.get(a), botMap.get(b), topMap.get(b), topMap.get(a)]);
+    }
+  }
+
+  const welded = weldVertices(part.verts, newFaces, 1e-4);
+  part.verts = welded.verts;
+  part.faces = welded.faces;
   return part;
 }
 

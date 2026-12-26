@@ -441,6 +441,7 @@ export function serializeProject(state, { customStamps = [] } = {}) {
       id: p.id,
       name: p.name,
       visible: p.visible !== false,
+      cutoutOnly: !!p.cutoutOnly,
       color: p.color,
       mirror: p.mirror ? { ...p.mirror } : { enabled: false, axis: 'z' },
       seams: Array.isArray(p.seams) ? [...p.seams] : [],
@@ -486,6 +487,7 @@ export function deserializeProject(jsonText) {
     id,
     name: p.name || `Part ${idx + 1}`,
     visible: p.visible !== false,
+    cutoutOnly: !!p.cutoutOnly,
     color: typeof p.color === 'number' ? p.color : 0x5b9bd5,
     mirror: p.mirror && typeof p.mirror === 'object'
       ? { enabled: !!p.mirror.enabled, axis: p.mirror.axis || 'z' }

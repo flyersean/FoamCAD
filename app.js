@@ -25,6 +25,7 @@ import {
   pushPullFace,
   extrudeFace,
   insetFace,
+  solidifyToFoam,
   stampShapeOnFace,
   knifeCutPart,
   loopCutPart,
@@ -984,7 +985,7 @@ function rebuildUI() {
     const hexColor = '#' + new THREE.Color(p.color ?? 0x60a5fa).getHexString();
     const metaText = p.refImage
       ? `🖼 ${p.refImage.orient || 'ref'}`
-      : `${p.mirror.enabled ? '⇄ ' : ''}${p.faces.length}f`;
+      : `${p.cutoutOnly ? '✂ ' : ''}${p.mirror.enabled ? '⇄ ' : ''}${p.faces.length}f`;
     item.innerHTML = `
       <button class="g-vis ${p.visible ? 'on' : ''}" title="Show / Hide">${p.visible ? '👁' : '✕'}</button>
       ${p.refImage ? '<span style="font-size:12px;width:18px;text-align:center;" title="Reference Image">🖼</span>' : `<input type="color" class="g-color" value="${hexColor}" title="Part Color" />`}
@@ -2431,6 +2432,40 @@ btnExtrude.addEventListener('click', () => startFaceOp('extrude'));
 btnInset.addEventListener('click', () => startFaceOp('inset'));
 btnFaceApply.addEventListener('click', applyFaceOp);
 btnFaceCancel.addEventListener('click', () => cancelFaceOp(false));
+
+document.getElementById('btn-solidify-foam')?.addEventListener('click', () => {
+  commitTransformIfDirty();
+  const part = getActivePart();
+  if (!part || part.refImage) {
+    setStatus('Select a part or face(s) to solidify to foam thickness.');
+    return;
+  }
+  const thick = Math.max(0.5, parseFloat(document.getElementById('pt-foam-thick')?.value) || 5);
+  const selectedFaces = (state.subMode === 'face' && state.selectedFaces.size > 0)
+    ? [...state.selectedFaces]
+    : null;
+  pushUndo();
+  solidifyToFoam(part, thick, selectedFaces);
+  clearSubSelection();
+  rebuildAll();
+  const scope = selectedFaces ? `${selectedFaces.length} face${selectedFaces.length === 1 ? '' : 's'}` : `"${part.name}"`;
+  setStatus(`Solidified ${scope} to ${thick}mm foam thickness (centered ±${(thick / 2).toFixed(1)}mm).`);
+});
+
+document.getElementById('btn-cutout-only')?.addEventListener('click', () => {
+  const targets = getSelectedParts().filter(p => p && !p.refImage);
+  if (targets.length === 0) {
+    setStatus('Select a part to toggle Cutout Only.');
+    return;
+  }
+  pushUndo();
+  const nextVal = !targets[0].cutoutOnly;
+  for (const p of targets) p.cutoutOnly = nextVal;
+  rebuildUI();
+  setStatus(nextVal
+    ? `Marked ${targets.length === 1 ? `"${targets[0].name}"` : `${targets.length} parts`} as Cutout Only (punches 2D holes, skipped on sheet).`
+    : `Cleared Cutout Only on ${targets.length === 1 ? `"${targets[0].name}"` : `${targets.length} parts`}.`);
+});
 
 // ---------- Stamp Shape on Face ----------
 const selStampShape = document.getElementById('stamp-shape');
