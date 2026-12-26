@@ -1528,8 +1528,8 @@ function runPolygonPacking(sourceIslands, sheetW, sheetH, margin, gap, sortFn) {
   const usableW = Math.max(20, sheetW - margin * 2);
   const usableH = Math.max(20, sheetH - margin * 2);
   const cellSize = 4; // 4mm grid: ~122x186 cells for a 20"x30" DTFB sheet
-  const gridW = Math.max(1, Math.floor(usableW / cellSize));
-  const gridH = Math.max(1, Math.floor(usableH / cellSize));
+  const gridW = Math.max(1, Math.ceil(usableW / cellSize));
+  const gridH = Math.max(1, Math.ceil(usableH / cellSize));
 
   // Precompute rotated variants + rasterized cells for each island
   const items = sourceIslands.map(isl => {
@@ -1654,13 +1654,20 @@ function runPolygonPacking(sourceIslands, sheetW, sheetH, margin, gap, sortFn) {
       stampSheet(sheets[chosenSheetIdx].grid, chosen.v.rast.dilated, chosen.gx, chosen.gy);
       packed.push(finalIsl);
     } else {
-      const finalIsl = cloneIsland(item);
-      delete finalIsl._variants;
-      delete finalIsl._maxStraight;
+      // Fallback: pick whichever rotated variant fits best (or smallest overflow) and stamp its grid
+      // so subsequent islands never overlap it.
+      let bestVar = item._variants[0];
+      let bestOver = Infinity;
+      for (const v of item._variants) {
+        const over = Math.max(0, v.w - usableW) + Math.max(0, v.h - usableH);
+        if (over < bestOver) { bestOver = over; bestVar = v; }
+      }
+      const finalIsl = cloneIsland(bestVar.rot);
       finalIsl.sheetIndex = chosenSheetIdx;
       finalIsl.x = margin;
       finalIsl.y = margin;
       finalIsl.rotation = 0;
+      stampSheet(sheets[chosenSheetIdx].grid, bestVar.rast.dilated, 0, 0);
       packed.push(finalIsl);
     }
   }
